@@ -79,6 +79,7 @@ write('app.js', appJs);
 write('shared.js', sharedJs);
 write('overlay.js', overlayJs);
 write('android-shim.js', fs.readFileSync(path.join(here, 'android-shim.js'), 'utf8'));
+write('vision.js', fs.readFileSync(path.join(here, 'vision.js'), 'utf8'));
 // React 18 ships UMD builds but doesn't list them in "exports", so resolve by path.
 const pkgDir = (name) => path.dirname(require.resolve(`${name}/package.json`));
 fs.copyFileSync(path.join(pkgDir('react'), 'umd/react.production.min.js'), path.join(outDir, 'react.production.min.js'));

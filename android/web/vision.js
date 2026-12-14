@@ -1,0 +1,428 @@
+/* JunglerOS draft-screen recognition.
+ *
+ * Mobile Legends shows picks and bans only as pictures (no hero names), so the overlay
+ * recognizes heroes by their picture: every ban icon and pick portrait sits at a fixed
+ * place on the draft screen ("slots"). Each slot is cropped from the screen image,
+ * reduced to a small colour grid, and compared with pictures the player has taught it
+ * ("this one is Ling"). Taught pictures are kept in localStorage, so every hero only has
+ * to be named once per look (skin).
+ *
+ * Plain JS (no JSX) so it can be tested on its own. Exposes window.JOSVision.
+ */
+(function () {
+    'use strict';
+
+    const REFS_KEY = 'jos_vision_refs_v1';
+    const EMPTY = '__empty__';
+    const UNKNOWN = '__unknown__';
+
+    // Slot groups. Ban rows are 5 round icons side by side; pick columns are 5 portraits stacked.
+    const GROUPS = {
+        pickE: { kind: 'pickE', dir: 'v', label: 'Enemy picks' },
+        banA: { kind: 'ban', dir: 'h', label: 'Your team’s bans' },
+        banE: { kind: 'ban', dir: 'h', label: 'Enemy bans' },
+        pickA: { kind: 'pickA', dir: 'v', label: 'Your team’s picks' },
+    };
+    const GROUP_KEYS = Object.keys(GROUPS);
+    const SLOTS_PER_GROUP = 5;
+
+    // Measured on a 20:9 phone (2712x1220); positions are fractions of the screen.
+    // banA/banE: the box spans the 5 icon cells; icon diameter = box height.
+    // pickA/pickE: the box spans the portrait column across all 5 rows.
+    const DEFAULT_LAYOUT = {
+        banA: { x0: 0.0535, y0: 0.0016, x1: 0.2813, y1: 0.0738 },
+        banE: { x0: 0.7172, y0: 0.0016, x1: 0.945, y1: 0.0738 },
+        pickA: { x0: 0.0749, y0: 0.1164, x1: 0.1276, y1: 0.9139 },
+        pickE: { x0: 0.8831, y0: 0.1164, x1: 0.9495, y1: 0.9139 },
+    };
+    // Background colour between the ban icons: navy on your side, maroon on the enemy side.
+    // Used to tell whether the draft screen is showing at all.
+    const DEFAULT_LANDMARK = { left: [14, 45, 75], right: [56, 13, 37] };
+    const LANDMARK_TOLERANCE = 45;
+
+    const GRID = { ban: [12, 12], pickE: [12, 14], pickA: [12, 14] };
+    // Same picture scores ~0.93-1.0, different heroes stay below ~0.75.
+    const THRESHOLD = {
+        ban: { sim: 0.8, margin: 0.06 },
+        pickE: { sim: 0.82, margin: 0.06 },
+        pickA: { sim: 0.82, margin: 0.06 },
+    };
+    const MAX_REFS_PER_KIND = 400;
+
+    // Circle inside the ban icon, minus the bottom corners where the "banned" mark sits
+    // (bottom-right on your side, bottom-left on the enemy side).
+    const BAN_MASK = (() => {
+        const n = GRID.ban[0];
+        const c = (n - 1) / 2;
+        const m = [];
+        for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+                const inCircle = (x - c) ** 2 + (y - c) ** 2 <= (n / 2 * 0.92) ** 2;
+                const banMark = y > n * 0.6 && (x > n * 0.6 || x < n * 0.4);
+                m.push(inCircle && !banMark);
+            }
+        }
+        return m;
+    })();
+
+    // ------------------------------------------------------------------ geometry
+    function slotRect(group, box, i, W, H) {
+        const g = GROUPS[group];
+        if (g.dir === 'h') {
+            const cw = (box.x1 - box.x0) / SLOTS_PER_GROUP;
+            const cx = (box.x0 + (i + 0.5) * cw) * W;
+            const cy = ((box.y0 + box.y1) / 2) * H;
+            const side = Math.max(4, Math.min(cw * W, (box.y1 - box.y0) * H));
+            return { x: cx - side / 2, y: cy - side / 2, w: side, h: side };
+        }
+        const ch = (box.y1 - box.y0) / SLOTS_PER_GROUP;
+        const top = box.y0 + i * ch;
+        // Skip the player-name strip at the bottom of each row (and the badges at the top on your side).
+        const [a, b] = g.kind === 'pickA' ? [0.1, 0.77] : [0.04, 0.77];
+        return { x: box.x0 * W, y: (top + ch * a) * H, w: Math.max(4, (box.x1 - box.x0) * W), h: Math.max(4, ch * (b - a) * H) };
+    }
+
+    const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    // ------------------------------------------------------------------ features
+    function avgColor(px, W, H, x, y, w, h) {
+        const xa = Math.max(0, Math.floor(x));
+        const ya = Math.max(0, Math.floor(y));
+        const xb = Math.min(W, Math.max(xa + 1, Math.floor(x + w)));
+        const yb = Math.min(H, Math.max(ya + 1, Math.floor(y + h)));
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        let n = 0;
+        for (let yy = ya; yy < yb; yy++) {
+            let o = (yy * W + xa) * 4;
+            for (let xx = xa; xx < xb; xx++, o += 4) {
+                r += px[o];
+                g += px[o + 1];
+                b += px[o + 2];
+                n++;
+            }
+        }
+        return n ? [r / n, g / n, b / n] : [0, 0, 0];
+    }
+
+    // Colour grid -> per-channel z-score -> unit vector. Dot product of two = similarity (-1..1).
+    // Normalising per channel makes it tolerant to the red "selecting" glow and brightness changes.
+    function feature(px, W, H, r, kind) {
+        const [gw, gh] = GRID[kind];
+        const mask = kind === 'ban' ? BAN_MASK : null;
+        const vals = [];
+        for (let j = 0; j < gh; j++) {
+            for (let i = 0; i < gw; i++) {
+                if (mask && !mask[j * gw + i]) continue;
+                const c = avgColor(px, W, H, r.x + (i * r.w) / gw, r.y + (j * r.h) / gh, r.w / gw, r.h / gh);
+                vals.push(c[0], c[1], c[2]);
+            }
+        }
+        const k = vals.length / 3;
+        const mean = [0, 0, 0];
+        const sd = [0, 0, 0];
+        for (let t = 0; t < vals.length; t++) mean[t % 3] += vals[t] / k;
+        for (let t = 0; t < vals.length; t++) sd[t % 3] += (vals[t] - mean[t % 3]) ** 2 / k;
+        for (let c = 0; c < 3; c++) sd[c] = Math.sqrt(sd[c]);
+        const f = new Float32Array(vals.length);
+        let norm = 0;
+        for (let t = 0; t < vals.length; t++) {
+            const v = (vals[t] - mean[t % 3]) / (sd[t % 3] + 6);
+            f[t] = v;
+            norm += v * v;
+        }
+        norm = Math.sqrt(norm) || 1;
+        for (let t = 0; t < f.length; t++) f[t] /= norm;
+        return { f, spread: (sd[0] + sd[1] + sd[2]) / 3 };
+    }
+
+    const dot = (a, b) => {
+        let s = 0;
+        for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+        return s;
+    };
+
+    // ------------------------------------------------------------------ compact storage
+    const toB64 = (bytes) => {
+        let s = '';
+        for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+        return btoa(s);
+    };
+    const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+    function quantize(f) {
+        let max = 0;
+        for (let i = 0; i < f.length; i++) max = Math.max(max, Math.abs(f[i]));
+        const s = max || 1;
+        const q = new Int8Array(f.length);
+        for (let i = 0; i < f.length; i++) q[i] = Math.round((f[i] / s) * 127);
+        return { q: toB64(new Uint8Array(q.buffer)), s: Math.round(s * 1e5) / 1e5 };
+    }
+    function dequantize(q, s) {
+        const bytes = fromB64(q);
+        const f = new Float32Array(bytes.length);
+        let n = 0;
+        for (let i = 0; i < bytes.length; i++) {
+            const v = (((bytes[i] << 24) >> 24) * s) / 127;
+            f[i] = v;
+            n += v * v;
+        }
+        n = Math.sqrt(n) || 1;
+        for (let i = 0; i < f.length; i++) f[i] /= n;
+        return f;
+    }
+
+    // Built-in pictures of empty slots ("?" ban circles, empty/"selecting" enemy rows), taken
+    // from real draft screens, so empty slots are never mistaken for unknown heroes.
+    const SEEDS = [/* SEEDS:BEGIN (generated from real draft screens) */
+        { k: 'ban', h: EMPTY, s: 0.25248, q: 'MFtZKTw9Ag8M/AQAFSQfOlJRFERJ2fj/6ero9+nh/ufc9enm5enw+g4bOVNS3PDw5+3q9u/r9unm8urg7+3j7/Do5evm4fgF+AIB9O7l9e7q/vT1QS8tPkA9HyEp7O319vLs8PPw6evq9O3k7+nlKhwVHhET6/cNdm1/9/QQ9fDz8+3l5uni9O3k9e7q9+/u8ur1GyEyQUFL7O779PDu+fHr6u3n9O3k8+3o8urp+fD6T05Z5vL46vDm8e/l9u3tA/gBGh8v3+zrCPTzEAUK7ujo++LN9d7W9uXf' },
+        { k: 'ban', h: EMPTY, s: 0.22658, q: 'Wkh/RzhcHQIgE/YOIRksUlpzPEtY9O376+rx5Ozl4erg8u7h8OnqDgMWWWty6vzw3/rv3+vp7Onr9O/y2+zt4fHs6e/p9O/rDBEJ4vHx5e3y+erxOSQpTTQ4Nysx4uju3/js4u7j7fLj3PD24+zyEhIOKyIZA9zbcjY4Afbx2/Lp4u328/rp5PD54e/y5vDq+OPjIv76Zko+8+zm3/Lr4+z29f3s6Or44PDy2fTo+u/qclpLDP3y6ebf4+3r4O/2APPxRyEd6Ozf8/T8DxQQ2Ony3/DU2u/S2u/U' },
+        { k: 'pickE', h: EMPTY, s: 0.13425, q: '9xVUARJTAB9M7gcl6fsZ/xQ3HSpaKidbLiNPMSNLMSE+MiQ96QZC6AQr0PD/wN/pvdjjv9bd5OX9CggqEQQjFwIbGAQbHg0b5AEl1fIAud3bsdDIsNLJrs3DucfB6/P+9vcB/fX5BPj/D/4EHgoj19zlt8vOvNXRvd7VucnHrcS01drb6u/x8u7r/fD0DPf+Wjc2DwgFzNPXwtjLr865t9PEqsnCy9zZ4/L47e/0+/L1DfsBICksDwL/CAX319/UutLDu9zQtNjLyuTg5/X58fLy/fz2DwUC8gcR2+/k9O7vBQ8C4evVzebSyujFytvN7Pz3+Pj1Bfz3FwUD1wcLv+ff0uXq8PrrDiAH/gXr9g3h3+HXAAgEBgP6Gf74OBQJzQMJvNvZxOPb1ebZ+PnoFSMMEw73HxEESjYmUS0fUi8iWyISzgQKx+ztxeTc0Onf3+rb+PLkFh8KSTMeRyYnUjQpXk8lUCMP1/sL1fL8zNvf1+Lh2+3i5/Pf++7iYlI2YjQqUSYJVysTUxYX7P4I4fr11O7i4ero6/Hp8vfs+fbuNRn/a1M5bkQ3XCEVXhkTExAl+PLz8evp9erxAPf6B/f5Ff76NxcNZTIue0NBek1GeDc46eD+7vL0AAAOA/oFDQIIEAQEKBMJNBQXUywieEQ8fD84fzw7' },
+        { k: 'pickE', h: EMPTY, s: 0.18417, q: '2Ak86BIzOxQjThgGHgfrFBQIBhss6hQt5xQe6Rgk4B453hw36wcwJAoufxf/OvzXBejB+ezJCAr59xcW4g0Z4Q8a2Bkd2Bkd5wEYTAMTV+zUHejMHvvcDOzH9OrO+w8M3Qsi2Rgm5Bkf5Bkf6vkKPwwCN9vRahj8fCoLTxXx/ODJ+v4D4QIm0xAl7Bkj7Bkj9QMUIQHzMvjfXw7zOt/NWBL0FOfWB/r+9QEc5BIg5BAb6BQfChorEAbxFvXaGPbUCejGOQbmJu7fGQH8BQ8P7A4N5BAb6BQf/Q8vA/nr9uneD+neKOfgRw3/D+XZBwPt+BMO3hYg7Bkj7BkjCB06/fHk9uneDebcPP/0Lu3lDeLX//jk+RQP4Rok5xMe7Rok9wgp/fHl9uneC+TZN/juJuTeCt7U/fbj9hEN5iAp7Rok4w4a6QhB+vsD9OnaDtfcIN/mEtnd/eTc/f3z7wgD3hcJ1AHz4w4V3wBB+PwK9OnaBdXYJvb3C9nd++be/v735fz4yv7x3AcD4w0o2Pg67e//9uzc9+LZ+OLbAN3aAe3k+Pfx2e3s0QX83ggZ5go53f4w4+Hw7+fi+uXS8dfGB/Xi/PXh5+vi5wcK2w0Z4xgt4xA46zw75uLs5eDqFvrrGPbmDwfx6uvX7vrq5P4K7Acu7CM77CM7' },
+        { k: 'pickE', h: EMPTY, s: 0.16846, q: 'x/061AUuGRgYNQ/+Dfvk/vzt7gD7xfvsvPXbxObXy+DS1djT0RM6EhAsdC0KNu7h+ujR6OTE9fLe5/vxzd/gytvdxNPWydrc5hcrPBocSPfiFta4C+K8/NWs5Miw5uzjw9PWwtHUwtHUz+Hh5v0NPf34KdHEZPzcfwvpRPLI7MOf6enay97fxtbY0eTk0eTj+gwnIvb7M+7mWgPbF9aqRADa9eHI9fPk0/33zfIGyfICyfIBAylHFfz9IPHiJPTPEd2+PwXkBwPhDgHz3gsC2QET2QUR1AAM+zZbCw4DDuvbBvzhGvDjPBLz9/nXIPr15hUK2AES2AQP1QENADxj+wEDBPrmBwbuMw8DIf7n+PDQBfPq7Q4U0wQN3fz+4QECBkJq+wQOAwHtBgHvMAUCD/Dm/PTeBAL58QcZ3hYV6QH66QH6Az5mEB4jDQ32CQTyKf37Du7t/fTsDQwM9Q0d3hUV/BkN8w0D8ShfEB0tCAfvD//tLgj+DefxBfIBDA0X9goc6A8X+hES9QoN6hpkAwsyBwX2Bwf7CQoCD/oAEP0IAgwU/xAi/xAi/xAi/xAi9xxO+/8qDQQcCw8f/wMWHA0aGwoTCxccDSEwEig1Eic0CBsr8wcx8fAhAu0tOAsSOAQEOxYZEf4JAQkRCBkpFys3GzA8ESQy' },
+        { k: 'pickE', h: EMPTY, s: 0.18839, q: '2Rxn9BRXKiRHPzQ1FyYeAhsy/xZH8BE44hgt3g8k5AMP5AMP5RtqIx9Jejc9Ow0QFvj4//L7EgsdDhQw8ww06Qkq3gsP3AgN/BhgSDBSXxAYOfwGNvL+EPnw/Pf1ERwq8hAt5RQo5iIc3BYTBxtTRBozM/3qcyoZfywcVh0CBOzfBhIT7gsa4RQY4BsW2xQRBA8/MwINJATeSh39H+bQTxTzFfPV8gTw4/360Pz4zP390gQCBBAvHvb5FerxHvXqCN/UKQfoFPjOBfzh6fD51PMI0O7r1PTv8/4SBvLv++Tl9uTTDODVLwLmB+fB/vbV5e/rx+TuzOrnzOrn8QUF9O7r9O7r8P3fJf/uJeTVBOO+8efB4/HZzOzl0/Pu0O7r8RIH7fzm+vPNCPTMH//ZCurI/+3F+u/W6PPu1/jw3PXw3vjyBCwn8wj2EA7kDuvPHvveAunN+OfKAPbk6PPz2fnz3fPv4vr08hAm+w4JBPrsFvHsJwH7DfTsAvXpA/vz7fr34gT73vXw5P328Q0t+AQVAvb1BPTxBPXy/+/s//Xv/Pz39fz74/b14vb86f8C7w0q9QAbCv//E/z6C+3wDfz3+PXu6/nw+PT4+Pf97/8T7/8T5wMj7fYTAvX3Jvf+KvT/G/799fLs7v30AP4AAgMH9AYY9AYY' },
+        { k: 'pickE', h: EMPTY, s: 0.19236, q: '2xc96RweNBQnTRMNJwL2GQ3+CRMS8AMZ2wgY1R4g3iAq2xQ69AU4IBMVdRkHPfnkD+PLAuXQCf32/QkV2wgY1R4g2hsm3hg99/saOxILRvvUJ+7HI/XMDeS/AubSBgsC5QcQ2x8m1Ccr1yJC9PoFMBUBKO3KZxHjfyT1ThDgBObGAwT16wcK1BMg0S4v0ylFAAUPIwn3Mv/XXQXsOdTGSg3nC/DOAP/x7AgL2xsnzios0SdDExYiFPvsIfLUGe3XC+DMLAHhFvbbCQj49BIO2xkh1Ccu1yNAAQUaDuvmCOPfCOPfJOzrSgcGEeDeCf3u8A783hYa7Bs86BY4BQkeBN7bCOPfCOPfMv35IurpB+Pe+/fs8xEO4hsr6xkx6Rcw9vgPANrXCOPfEe7oM/76Herp++vf9wH09Awi5h866BYa3woR7/8w8fP/9+zkDOTZHO7iDubZ+Ozj9AQN4wsm5REp5QEB7w0L5vkw7/cK9PDmBeLeIwD5COTZ+uzk+gMP6/YQ5vEJ8QoJ9xIQ4PIp6/IG+PXq8+Lk9uTp+9/a/O/m9/wC6+z18vn+8QsK/hsX3PQe6fLz7/Li/enz8dXoAfHu8erj4+Xo+wT/+gYB+BMR+xcT2+4C5+zg5uzfEfz5Fvv6A/333dzZ7/X08v4E+gkN+xcT+xcT' },
+    /* SEEDS:END */];
+
+    // ------------------------------------------------------------------ engine
+    function createEngine(storage) {
+        const store = storage || window.localStorage;
+        const seeds = SEEDS.map((r) => ({ ...r, seed: true, f: dequantize(r.q, r.s) }));
+        let refs = [];
+        try {
+            const saved = JSON.parse(store.getItem(REFS_KEY) || '[]');
+            refs = (Array.isArray(saved) ? saved : []).filter((r) => r && r.q && r.k && r.h).map((r) => ({ ...r, f: dequantize(r.q, r.s) }));
+        } catch (e) {
+            refs = [];
+        }
+
+        const slots = {};
+        GROUP_KEYS.forEach((g) => {
+            for (let i = 0; i < SLOTS_PER_GROUP; i++) {
+                slots[g + i] = { id: g + i, group: g, i, kind: GROUPS[g].kind, label: null, sim: 0, cand: null, candN: 0, feat: null, thumb: null, thumbFeat: null, covered: false, rect: null };
+            }
+        });
+
+        let canvas = null;
+        let thumbCanvas = null;
+        let lastFrame = null; // { bmp, W, H } kept for thumbnails / teaching
+
+        const allRefs = (kind) => seeds.filter((r) => r.k === kind).concat(refs.filter((r) => r.k === kind));
+
+        function bestMatch(f, kind) {
+            const perLabel = new Map();
+            for (const r of allRefs(kind)) {
+                if (r.f.length !== f.length) continue;
+                const s = dot(f, r.f);
+                const prev = perLabel.get(r.h);
+                if (prev === undefined || s > prev) perLabel.set(r.h, s);
+            }
+            let label = null;
+            let sim = -2;
+            let second = -2;
+            perLabel.forEach((s, h) => {
+                if (s > sim) {
+                    second = sim;
+                    sim = s;
+                    label = h;
+                } else if (s > second) {
+                    second = s;
+                }
+            });
+            return { label, sim, margin: sim - second };
+        }
+
+        function save() {
+            const plain = refs.map(({ f, ...r }) => r);
+            try {
+                store.setItem(REFS_KEY, JSON.stringify(plain));
+            } catch (e) {
+                // Storage full: drop the oldest thumbnails, keep the recognition data.
+                plain.slice(0, Math.floor(plain.length / 2)).forEach((r) => { delete r.t; });
+                try { store.setItem(REFS_KEY, JSON.stringify(plain)); } catch (e2) { /* give up silently */ }
+            }
+        }
+
+        function makeThumb(rect) {
+            if (!lastFrame) return null;
+            const th = 48;
+            const tw = Math.max(24, Math.round((rect.w / rect.h) * th));
+            thumbCanvas = thumbCanvas || document.createElement('canvas');
+            thumbCanvas.width = tw;
+            thumbCanvas.height = th;
+            const ctx = thumbCanvas.getContext('2d');
+            ctx.drawImage(lastFrame.bmp, rect.x, rect.y, rect.w, rect.h, 0, 0, tw, th);
+            return thumbCanvas.toDataURL('image/jpeg', 0.8);
+        }
+
+        function checkLandmark(px, W, H, layout, colours) {
+            let ok = 0;
+            let total = 0;
+            [['banA', colours.left], ['banE', colours.right]].forEach(([g, want]) => {
+                const box = layout[g];
+                const cw = (box.x1 - box.x0) / SLOTS_PER_GROUP;
+                const cy = ((box.y0 + box.y1) / 2) * H;
+                for (let i = 1; i < SLOTS_PER_GROUP; i++) {
+                    const cx = (box.x0 + i * cw) * W;
+                    const c = avgColor(px, W, H, cx - 2, cy - 3, 4, 6);
+                    total++;
+                    if (Math.hypot(c[0] - want[0], c[1] - want[1], c[2] - want[2]) < LANDMARK_TOLERANCE) ok++;
+                }
+            });
+            return { ok, total, visible: ok >= 5 };
+        }
+
+        function sampleLandmark(layout) {
+            if (!lastFrame || !lastFrame.px) return null;
+            const { px, W, H } = lastFrame;
+            const side = (g) => {
+                const box = layout[g];
+                const cw = (box.x1 - box.x0) / SLOTS_PER_GROUP;
+                const cy = ((box.y0 + box.y1) / 2) * H;
+                const cs = [];
+                for (let i = 1; i < SLOTS_PER_GROUP; i++) cs.push(avgColor(px, W, H, (box.x0 + i * cw) * W - 2, cy - 3, 4, 6));
+                return [0, 1, 2].map((c) => Math.round(cs.reduce((a, v) => a + v[c], 0) / cs.length));
+            };
+            return { left: side('banA'), right: side('banE') };
+        }
+
+        function updateSlot(slot, f, res) {
+            const t = THRESHOLD[slot.kind];
+            const id = res.label && res.sim >= t.sim && res.margin >= t.margin ? res.label : UNKNOWN;
+            if (id === slot.cand) slot.candN++;
+            else {
+                slot.cand = id;
+                slot.candN = 1;
+            }
+            const instant = id !== UNKNOWN && res.sim >= 0.95;
+            if ((slot.candN >= 2 || instant) && slot.label !== id) {
+                slot.label = id;
+                slot.thumb = null; // refresh below
+            }
+            if (slot.label === id) slot.sim = res.sim;
+            slot.feat = f;
+            const stale = !slot.thumbFeat || dot(slot.thumbFeat, f) < 0.97;
+            if (slot.label && slot.label !== EMPTY && (!slot.thumb || stale)) {
+                slot.thumb = makeThumb(slot.rect);
+                slot.thumbFeat = f;
+            }
+        }
+
+        /** frame: { img: dataURL, excl: [[x0,y0,x1,y1]] }; returns { visible, strong, landmark, ms } */
+        async function process(frame, opts) {
+            const t0 = performance.now();
+            const layout = { ...DEFAULT_LAYOUT, ...((opts && opts.layout) || {}) };
+            const colours = (opts && opts.landmark) || DEFAULT_LANDMARK;
+            const blob = await (await fetch(frame.img)).blob();
+            const bmp = await createImageBitmap(blob);
+            const W = bmp.width;
+            const H = bmp.height;
+            canvas = canvas || document.createElement('canvas');
+            if (canvas.width !== W || canvas.height !== H) {
+                canvas.width = W;
+                canvas.height = H;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(bmp, 0, 0);
+            const px = ctx.getImageData(0, 0, W, H).data;
+            if (lastFrame && lastFrame.bmp && lastFrame.bmp.close) lastFrame.bmp.close();
+            lastFrame = { bmp, px, W, H };
+
+            const landmark = checkLandmark(px, W, H, layout, colours);
+            const excl = frame.excl || [];
+            const results = [];
+            let strong = 0;
+            GROUP_KEYS.forEach((g) => {
+                for (let i = 0; i < SLOTS_PER_GROUP; i++) {
+                    const slot = slots[g + i];
+                    const r = slotRect(g, layout[g], i, W, H);
+                    slot.rect = r;
+                    slot.covered = excl.some((e) => overlaps(e, [r.x / W, r.y / H, (r.x + r.w) / W, (r.y + r.h) / H]));
+                    if (slot.covered) continue;
+                    const { f, spread } = feature(px, W, H, r, slot.kind);
+                    // A flat, featureless crop can't be a hero picture.
+                    const res = spread < 3 ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
+                    const t = THRESHOLD[slot.kind];
+                    if (res.label && res.sim >= t.sim && res.margin >= t.margin) strong++;
+                    results.push({ slot, f, res });
+                }
+            });
+            const visible = landmark.visible || strong >= 3;
+            if (visible) results.forEach(({ slot, f, res }) => updateSlot(slot, f, res));
+            return { visible, strong, landmark, ms: Math.round(performance.now() - t0) };
+        }
+
+        /** Remember the picture currently in a slot as `hero` (or EMPTY). */
+        function teach(slotId, hero) {
+            const slot = slots[slotId];
+            if (!slot || !slot.feat) return false;
+            const { q, s } = quantize(slot.feat);
+            const thumb = slot.thumb || (slot.rect ? makeThumb(slot.rect) : null);
+            refs.push({ k: slot.kind, h: hero, q, s, t: thumb, at: Date.now(), f: dequantize(q, s) });
+            const ofKind = refs.filter((r) => r.k === slot.kind);
+            if (ofKind.length > MAX_REFS_PER_KIND) {
+                const drop = new Set(ofKind.slice(0, ofKind.length - MAX_REFS_PER_KIND));
+                refs = refs.filter((r) => !drop.has(r));
+            }
+            save();
+            slot.label = hero;
+            slot.cand = hero;
+            slot.candN = 2;
+            slot.sim = 1;
+            slot.thumb = thumb;
+            slot.thumbFeat = slot.feat;
+            return true;
+        }
+
+        function forget(pred) {
+            const before = refs.length;
+            refs = refs.filter((r) => !pred(r));
+            if (refs.length !== before) save();
+            GROUP_KEYS.forEach((g) => {
+                for (let i = 0; i < SLOTS_PER_GROUP; i++) {
+                    const s = slots[g + i];
+                    s.cand = null;
+                    s.candN = 0;
+                }
+            });
+            return before - refs.length;
+        }
+
+        function view() {
+            return GROUP_KEYS.flatMap((g) => {
+                const out = [];
+                for (let i = 0; i < SLOTS_PER_GROUP; i++) {
+                    const s = slots[g + i];
+                    out.push({ id: s.id, group: g, i, kind: s.kind, label: s.label, sim: s.sim, thumb: s.thumb, covered: s.covered, canTeach: !!s.feat });
+                }
+                return out;
+            });
+        }
+
+        /** Latest taught picture per hero (used as avatars). Prefers portraits over ban icons. */
+        function heroThumbs() {
+            const out = {};
+            const rank = { pickE: 3, pickA: 2, ban: 1 };
+            refs.forEach((r) => {
+                if (!r.t || r.h === EMPTY) return;
+                const cur = out[r.h];
+                if (!cur || rank[r.k] >= cur.rank) out[r.h] = { t: r.t, rank: rank[r.k] };
+            });
+            return Object.fromEntries(Object.entries(out).map(([h, v]) => [h, v.t]));
+        }
+
+        return {
+            process,
+            teach,
+            forget,
+            view,
+            heroThumbs,
+            sampleLandmark,
+            refs: () => refs.map(({ f, ...r }) => r),
+            slotRect,
+        };
+    }
+
+    window.JOSVision = { createEngine, GROUPS, GROUP_KEYS, DEFAULT_LAYOUT, DEFAULT_LANDMARK, EMPTY, UNKNOWN, slotRect, REFS_KEY };
+})();

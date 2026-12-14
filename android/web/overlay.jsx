@@ -2,12 +2,14 @@
  *
  * Globals from shared.js (sliced out of ../../index.html at build time):
  *   Icon, Icons, HERO_ROLES, RAW_HERO_DATA, TIERS, TIER_WEIGHTS, TIER_COLORS, ALL_HEROES
+ * and window.JOSVision from vision.js (recognises heroes by their picture).
  *
- * The Android side (OverlayService.kt) exposes `window.Overlay` and calls back into
- * `window.JOS.*` with OCR results from the screen. Matchup data is read from the same
- * localStorage the main app writes, so edits in the app show up here.
+ * The Android side (OverlayService.kt) exposes `window.Overlay` and sends screen images
+ * to `window.JOS.onFrame`. Matchup data is read from the same localStorage the main app
+ * writes, so edits in the app show up here.
  */
 const { useState, useEffect, useMemo, useRef } = React;
+const V = window.JOSVision;
 
 // ------------------------------------------------------------------ native bridge
 const native = (fn, ...args) => {
@@ -24,8 +26,7 @@ const bus = new EventTarget();
 let lastCaptureState = { available: false, reason: 'starting' };
 const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { detail }));
 window.JOS = {
-    onScan: (d) => emit('scan', d),
-    onSnapshot: (d) => emit('snapshot', d),
+    onFrame: (d) => emit('frame', d),
     onCaptureState: (d) => { lastCaptureState = d || { available: false }; emit('capture', lastCaptureState); },
     onShown: () => emit('shown'),
     onKeyboardClosed: () => { if (document.activeElement) document.activeElement.blur(); },
@@ -44,11 +45,11 @@ function useBus(name, handler) {
 const XIcons = {
     Scan: (p) => <Icon {...p} path={<><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" x2="17" y1="12" y2="12"/></>} />,
     Settings: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></>} />,
-    X: (p) => <Icon {...p} path={<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>} />,
     Back: (p) => <Icon {...p} path={<path d="m15 18-6-6 6-6"/>} />,
     Camera: (p) => <Icon {...p} path={<><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></>} />,
     External: (p) => <Icon {...p} path={<><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></>} />,
     Power: (p) => <Icon {...p} path={<><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></>} />,
+    X: (p) => <Icon {...p} path={<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>} />,
 };
 
 // ------------------------------------------------------------------ storage
@@ -56,7 +57,7 @@ const KEYS = {
     matchup: 'moba_matchup_data_v1',
     junglers: 'moba_jungler_list_v1',
     images: 'moba_custom_images_v1',
-    settings: 'jos_overlay_settings_v1',
+    settings: 'jos_overlay_settings_v2',
 };
 const readJSON = (key, fallback) => {
     try {
@@ -74,166 +75,42 @@ const loadData = () => {
         customImages: readJSON(KEYS.images, {}) || {},
     };
 };
+const loadSettings = () => {
+    const s = readJSON(KEYS.settings, {}) || {};
+    return {
+        autoScan: s.autoScan !== false,
+        layout: { ...V.DEFAULT_LAYOUT, ...(s.layout || {}) },
+        landmark: s.landmark || V.DEFAULT_LANDMARK,
+    };
+};
 
-// ------------------------------------------------------------------ zones & settings
 const ZONES = ['enemy', 'ban', 'ally'];
 const ZONE_META = {
     enemy: { label: 'Enemy picks', short: 'Enemy', cap: 5, text: 'text-red-400', border: 'border-red-500', fill: 'bg-red-500/15', btn: 'bg-red-600' },
     ban: { label: 'Bans', short: 'Ban', cap: 10, text: 'text-amber-300', border: 'border-amber-400', fill: 'bg-amber-400/15', btn: 'bg-amber-600' },
-    ally: { label: 'Ally picks', short: 'Ally', cap: 5, text: 'text-cyan-300', border: 'border-cyan-400', fill: 'bg-cyan-400/15', btn: 'bg-cyan-600' },
+    ally: { label: 'Your team', short: 'Ally', cap: 5, text: 'text-cyan-300', border: 'border-cyan-400', fill: 'bg-cyan-400/15', btn: 'bg-cyan-600' },
 };
-// Fractions of the screen (landscape). Ally team on the left, enemy on the right, bans along the top.
-const DEFAULT_ZONES = {
-    ban: { x0: 0, y0: 0, x1: 1, y1: 0.14 },
-    ally: { x0: 0, y0: 0.14, x1: 0.27, y1: 1 },
-    enemy: { x0: 0.73, y0: 0.14, x1: 1, y1: 1 },
+const GROUP_META = {
+    pickE: { label: 'Enemy picks', short: 'Enemy picks', border: 'border-red-500', text: 'text-red-400' },
+    banA: { label: 'Your bans', short: 'Your bans', border: 'border-sky-400', text: 'text-sky-300' },
+    banE: { label: 'Enemy bans', short: 'Enemy bans', border: 'border-amber-400', text: 'text-amber-300' },
+    pickA: { label: 'Your team', short: 'Your team', border: 'border-cyan-400', text: 'text-cyan-300' },
 };
-const DEFAULT_SETTINGS = { zones: DEFAULT_ZONES, autoScan: true, autoReset: true, intervalMs: 1200 };
-const IDLE_MS = 4000; // scan interval while no draft is on screen
-const DONE_MS = 8000; // scan interval once 5 enemy picks are known (during the match)
-const ACTIVE_WINDOW_MS = 45000; // stay in fast mode this long after the last detection
-const AUTO_RESET_GAP_MS = 180000; // a detection after this much silence = a new draft
 
-const loadSettings = () => {
-    const s = readJSON(KEYS.settings, {}) || {};
-    return { ...DEFAULT_SETTINGS, ...s, zones: { ...DEFAULT_ZONES, ...(s.zones || {}) } };
-};
+const ACTIVE_MS = 700; // while the draft screen is showing
+const IDLE_MS = 2000; // otherwise (the app also pauses screen mirroring between these scans)
+const VISIBLE_HOLD_MS = 15000;
 const emptyManual = () => ({ enemy: [], ban: [], ally: [] });
-const emptyAuto = () => ({ enemy: {}, ban: {}, ally: {} });
+const isHero = (label) => !!label && label !== V.EMPTY && label !== V.UNKNOWN;
 
-// ------------------------------------------------------------------ hero name matching (OCR text -> hero)
-const normKey = (s) => String(s || '')
-    .toLowerCase()
-    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
-    // common OCR digit/letter swaps (no hero name contains digits)
-    .replace(/0/g, 'o').replace(/1/g, 'l').replace(/5/g, 's').replace(/8/g, 'b')
-    .replace(/[^a-z]/g, '');
+const normKey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
-const buildHeroIndex = (extraNames) => {
-    const names = new Set(ALL_HEROES.filter((h) => h.name !== 'Unpicked').map((h) => h.name));
-    (extraNames || []).forEach((n) => names.add(n));
-    const byKey = new Map();
-    const list = [];
-    names.forEach((name) => {
-        const key = normKey(name);
-        if (key.length < 2) return;
-        byKey.set(key, name);
-        list.push({ name, key });
-        // "Popol and Kupa" is often shown as "Popol & Kupa" / "Popol Kupa"
-        if (/ and /i.test(name)) {
-            const alt = normKey(name.replace(/ and /i, ' '));
-            byKey.set(alt, name);
-            list.push({ name, key: alt });
-        }
-    });
-    return { byKey, list };
-};
-
-const levenshtein = (a, b, max) => {
-    if (Math.abs(a.length - b.length) > max) return max + 1;
-    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-        const cur = [i];
-        let rowMin = i;
-        for (let j = 1; j <= b.length; j++) {
-            const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-            cur.push(v);
-            if (v < rowMin) rowMin = v;
-        }
-        if (rowMin > max) return max + 1;
-        prev = cur;
-    }
-    return prev[b.length];
-};
-// Short names must match exactly; longer names tolerate 1-2 OCR mistakes.
-const allowedDistance = (len) => (len <= 4 ? 0 : len <= 7 ? 1 : 2);
-
-const matchHero = (text, index) => {
-    const k = normKey(text);
-    if (k.length < 3) return null;
-    const exact = index.byKey.get(k);
-    if (exact) return { name: exact, exact: true };
-    let best = null;
-    let bestD = 99;
-    let tie = false;
-    for (const { key, name } of index.list) {
-        const max = allowedDistance(key.length);
-        if (max === 0) continue;
-        const d = levenshtein(k, key, max);
-        if (d > max) continue;
-        if (d < bestD) { best = name; bestD = d; tie = false; }
-        else if (d === bestD && name !== best) tie = true;
-    }
-    return best && !tie ? { name: best, exact: false } : null;
-};
-
-const inRect = (cx, cy, r) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1;
-const zoneOf = (cx, cy, zones) => ['ban', 'enemy', 'ally'].find((z) => zones[z] && inRect(cx, cy, zones[z])) || null;
-const inExcluded = (cx, cy, excl) => (excl || []).some(([x0, y0, x1, y1]) => cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1);
-const unionBox = (ws) => [
-    Math.min(...ws.map((w) => w.b[0])), Math.min(...ws.map((w) => w.b[1])),
-    Math.max(...ws.map((w) => w.b[2])), Math.max(...ws.map((w) => w.b[3])),
-];
-
-// scan = { lines: [{ t, b:[x0,y0,x1,y1], w:[{ t, b }] }], excl: [[x0,y0,x1,y1]] } (all 0..1)
-// Returns every hero name found, with the zone it sits in (null = outside all zones).
-const detectHeroes = (scan, zones, index) => {
-    const found = [];
-    for (const line of (scan && scan.lines) || []) {
-        const words = line.w && line.w.length ? line.w : [{ t: line.t, b: line.b }];
-        const tryText = (text, b) => {
-            const cx = (b[0] + b[2]) / 2;
-            const cy = (b[1] + b[3]) / 2;
-            if (inExcluded(cx, cy, scan.excl)) return false;
-            const m = matchHero(text, index);
-            if (!m) return false;
-            found.push({ ...m, zone: zoneOf(cx, cy, zones), text, b });
-            return true;
-        };
-        if (tryText(line.t, line.b)) continue;
-        // Longest word runs first, so "Yi Sun-Shin" never also counts as "Sun".
-        const used = new Array(words.length).fill(false);
-        for (let n = Math.min(3, words.length); n >= 1; n--) {
-            for (let i = 0; i + n <= words.length; i++) {
-                if (used.slice(i, i + n).some(Boolean)) continue;
-                const run = words.slice(i, i + n);
-                if (tryText(run.map((w) => w.t).join(' '), unionBox(run))) {
-                    for (let j = i; j < i + n; j++) used[j] = true;
-                }
-            }
-        }
-    }
-    return found;
-};
-
-// ------------------------------------------------------------------ draft state -> lists
-// auto[zone][name] = { n: times seen, exact }. A fuzzy (non-exact) read must be seen twice.
-const composeDraft = (manual, auto, suppressed) => {
-    const manualNames = new Set(ZONES.flatMap((z) => manual[z]));
-    const best = {};
-    ZONES.forEach((z) => {
-        Object.entries(auto[z]).forEach(([name, s]) => {
-            if (manualNames.has(name) || suppressed.includes(name)) return;
-            if (!(s.exact || s.n >= 2)) return;
-            if (!best[name] || s.n > best[name].n) best[name] = { zone: z, n: s.n };
-        });
-    });
-    const out = {};
-    ZONES.forEach((z) => {
-        const autos = Object.entries(best)
-            .filter(([, v]) => v.zone === z)
-            .sort((a, b) => b[1].n - a[1].n)
-            .map(([name, v]) => ({ name, src: 'auto', n: v.n }));
-        out[z] = [...manual[z].map((name) => ({ name, src: 'manual' })), ...autos].slice(0, ZONE_META[z].cap);
-    });
-    return out;
-};
-
+// ------------------------------------------------------------------ recommendations
 // Same scoring as the Draft Lab: sum of tier weights vs each enemy, unknown matchup = B.
 const recommend = (draft, data) => {
     const enemies = draft.enemy.map((e) => e.name);
     const takenBy = {};
-    ZONES.forEach((z) => draft[z].forEach((e) => { takenBy[e.name] = z; }));
+    ZONES.forEach((z) => draft[z].forEach((e) => { takenBy[e.name] = takenBy[e.name] || z; }));
     const pool = data.junglerList.filter((n) => !takenBy[n]);
     const unavailable = data.junglerList.filter((n) => takenBy[n]).map((n) => ({ name: n, zone: takenBy[n] }));
     const blind = enemies.length === 0;
@@ -260,12 +137,13 @@ const recommend = (draft, data) => {
     return { rows, blind, unavailable, enemies };
 };
 
-const badgeText = (recs, draft) => {
-    const any = ZONES.some((z) => draft[z].length);
+const badgeText = (recs, draft, unknownEnemies) => {
+    const any = ZONES.some((z) => draft[z].length) || unknownEnemies > 0;
     if (!any || !recs.rows.length) return '';
     const [a, b] = recs.rows;
-    if (recs.blind) return `${a.name} · blind`;
-    return b ? `${a.name} ${a.score} · ${b.name} ${b.score}` : `${a.name} ${a.score}`;
+    let text = recs.blind ? `${a.name} · blind` : b ? `${a.name} ${a.score} · ${b.name} ${b.score}` : `${a.name} ${a.score}`;
+    if (unknownEnemies) text += ` · ${unknownEnemies} to name`;
+    return text;
 };
 
 // ------------------------------------------------------------------ small UI pieces
@@ -282,16 +160,16 @@ const initials = (name) => {
     return parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : name.substring(0, 2);
 };
 
-function Avatar({ name, size = 32, images, dim = false, className = '' }) {
+function Avatar({ name, size = 32, images, dim = false, round = false, className = '' }) {
     const [err, setErr] = useState(false);
-    useEffect(() => setErr(false), [name]);
-    const custom = images && images[name];
+    const src = images && images[name];
+    useEffect(() => setErr(false), [name, src]);
     return (
         <div
-            className={`relative shrink-0 rounded-lg overflow-hidden bg-gradient-to-br ${ROLE_STYLE[heroRole(name)] || 'from-slate-600 to-slate-800'} flex items-center justify-center font-bold text-white border border-white/10 ${dim ? 'opacity-40 grayscale' : ''} ${className}`}
+            className={`relative shrink-0 ${round ? 'rounded-full' : 'rounded-lg'} overflow-hidden bg-gradient-to-br ${ROLE_STYLE[heroRole(name)] || 'from-slate-600 to-slate-800'} flex items-center justify-center font-bold text-white border border-white/10 ${dim ? 'opacity-50 grayscale' : ''} ${className}`}
             style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.36)) }}
         >
-            {custom && !err ? <img src={custom} alt={name} className="w-full h-full object-cover" onError={() => setErr(true)} /> : <span>{initials(name)}</span>}
+            {src && !err ? <img src={src} alt={name} className="w-full h-full object-cover" onError={() => setErr(true)} /> : <span>{initials(name)}</span>}
         </div>
     );
 }
@@ -322,69 +200,61 @@ const Toggle = ({ on, onChange, label, hint }) => (
     </button>
 );
 
-const SectionTitle = ({ zone, count, onAdd }) => (
-    <div className="flex items-center justify-between mb-1">
-        <span className={`text-[9px] font-bold uppercase tracking-widest ${ZONE_META[zone].text}`}>
-            {ZONE_META[zone].label} <span className="text-gray-500">{count}/{ZONE_META[zone].cap}</span>
-        </span>
-        <button onClick={onAdd} className="text-[9px] uppercase font-bold text-gray-400 active:text-white flex items-center gap-0.5">
-            <Icons.Plus size={10} /> Add
+const BackBtn = ({ onClick }) => (
+    <button onClick={onClick} className="flex items-center gap-1 text-[10px] text-cyan-400 uppercase font-bold"><XIcons.Back size={12} /> Back</button>
+);
+
+/** One recognised slot on the draft screen, showing the picture actually on screen. */
+function SlotTile({ slot, size, round, images, onTap, showName = true, quiet = false }) {
+    if (!slot) return null;
+    const hero = isHero(slot.label) ? slot.label : null;
+    const unknown = slot.label === V.UNKNOWN;
+    const pic = slot.thumb || (hero && images[hero]);
+    const ring = unknown && !quiet ? 'border-yellow-400 border-dashed' : hero ? 'border-white/30' : 'border-white/10';
+    return (
+        <button onClick={onTap} className="flex flex-col items-center min-w-0 active:opacity-70">
+            <div className={`relative overflow-hidden ${round ? 'rounded-full' : 'rounded-lg'} border-2 ${ring} bg-slate-800/80 flex items-center justify-center ${slot.covered ? 'opacity-40' : ''}`} style={{ width: size, height: size }}>
+                {(hero || unknown) && pic ? <img src={pic} alt="" className="w-full h-full object-cover" />
+                    : hero ? <span className="text-white font-bold" style={{ fontSize: size * 0.34 }}>{initials(hero)}</span>
+                        : <span className="text-white/15" style={{ fontSize: size * 0.4 }}>{unknown ? '' : '·'}</span>}
+                {unknown && <span className={`absolute inset-0 flex items-center justify-center font-black ${quiet ? 'text-white/70 bg-black/30' : 'text-yellow-300 bg-black/45'}`} style={{ fontSize: size * 0.42 }}>?</span>}
+            </div>
+            {showName && (
+                <span className={`text-[9px] mt-0.5 truncate w-full text-center ${hero ? 'text-white' : unknown && !quiet ? 'text-yellow-300 font-bold' : 'text-gray-600'}`} style={{ maxWidth: size + 10 }}>
+                    {hero || (unknown ? (quiet ? '?' : 'Tap to name') : slot.covered ? 'hidden' : 'empty')}
+                </span>
+            )}
         </button>
+    );
+}
+
+const ManualChips = ({ names, zone, images, onRemove }) => names.length > 0 && (
+    <div className="flex flex-wrap gap-1 mt-1">
+        {names.map((n) => (
+            <button key={n} onClick={() => onRemove(zone, n)} className="flex items-center gap-1 rounded-md pl-0.5 pr-1 py-0.5 border border-white/15 bg-slate-800 active:bg-slate-700">
+                <Avatar name={n} size={16} images={images} />
+                <span className="text-[10px] text-white">{n}</span>
+                <XIcons.X size={9} className="text-gray-500" />
+            </button>
+        ))}
     </div>
 );
 
 // ------------------------------------------------------------------ main view
-function MainView({ draft, recs, data, hasData, onRemove, onAdd, onDetail, onReset }) {
+function MainView({ draft, recs, data, images, hasData, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
     const top = recs.rows[0];
     const alts = recs.rows.slice(1, 6);
+    const g = (name) => slots.filter((s) => s.group === name);
+    const reading = capture.available;
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
-            <div>
-                <SectionTitle zone="enemy" count={draft.enemy.length} onAdd={() => onAdd('enemy')} />
-                <div className="grid grid-cols-5 gap-1">
-                    {[0, 1, 2, 3, 4].map((i) => {
-                        const h = draft.enemy[i];
-                        return h ? (
-                            <button key={h.name} onClick={() => onRemove('enemy', h)} className="flex flex-col items-center rounded-lg bg-red-500/10 border border-red-500/40 py-1 active:bg-red-500/30">
-                                <Avatar name={h.name} size={34} images={data.customImages} />
-                                <span className="text-[9px] text-white mt-0.5 truncate w-full text-center px-0.5">{h.name}</span>
-                                <span className="text-[7px] uppercase text-gray-500">{h.src === 'auto' ? 'scanned' : 'manual'}</span>
-                            </button>
-                        ) : (
-                            <button key={`e${i}`} onClick={() => onAdd('enemy')} className="h-[62px] rounded-lg border border-dashed border-white/10 text-white/20 text-xl active:bg-white/5">+</button>
-                        );
-                    })}
-                </div>
-            </div>
-
-            {['ban', 'ally'].map((z) => (
-                <div key={z}>
-                    <SectionTitle zone={z} count={draft[z].length} onAdd={() => onAdd(z)} />
-                    <div className="flex flex-wrap gap-1 min-h-[26px]">
-                        {draft[z].length === 0 && <span className="text-[10px] text-gray-600 italic py-1">none yet</span>}
-                        {draft[z].map((h) => (
-                            <button key={h.name} onClick={() => onRemove(z, h)} className={`flex items-center gap-1 rounded-md pl-0.5 pr-1.5 py-0.5 border ${ZONE_META[z].border} border-opacity-40 bg-slate-800 active:bg-slate-700`}>
-                                <Avatar name={h.name} size={20} images={data.customImages} dim={z === 'ban'} />
-                                <span className={`text-[10px] ${z === 'ban' ? 'line-through text-gray-400' : 'text-white'}`}>{h.name}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            ))}
-
-            {!hasData && (
-                <div className="text-[10px] text-yellow-300 bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-2 leading-snug">
-                    No matchup data yet: every jungler scores the same. Rank matchups in the app&apos;s <b>Database</b> tab, or restore your backup in <b>Data Hub</b>.
-                </div>
-            )}
-
             {top ? (
                 <button onClick={() => onDetail(top.name)} className="w-full text-left rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/15 to-transparent p-2">
                     <div className="flex items-center gap-2">
-                        <Avatar name={top.name} size={44} images={data.customImages} />
+                        <Avatar name={top.name} size={42} images={images} />
                         <div className="flex-1 min-w-0">
                             <div className="text-[9px] uppercase tracking-widest text-cyan-400 flex items-center gap-1">
-                                <Icons.Crown size={10} /> {recs.blind ? 'Best blind pick' : 'Recommended pick'}
+                                <Icons.Crown size={10} /> {recs.blind ? 'Best blind pick' : 'Pick this jungler'}
                             </div>
                             <div className="text-lg font-black text-white leading-tight truncate">{top.name}</div>
                         </div>
@@ -412,68 +282,105 @@ function MainView({ draft, recs, data, hasData, onRemove, onAdd, onDetail, onRes
             )}
 
             {alts.length > 0 && (
-                <div>
-                    <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400 mb-1">Alternatives</div>
-                    <div className="space-y-1">
-                        {alts.map((r, i) => (
-                            <button key={r.name} onClick={() => onDetail(r.name)} className="w-full flex items-center gap-2 rounded-lg bg-slate-800/70 border border-white/5 px-1.5 py-1 active:bg-slate-700">
-                                <span className="text-[9px] text-gray-500 w-3">{i + 2}</span>
-                                <Avatar name={r.name} size={22} images={data.customImages} />
-                                <span className="flex-1 text-left text-[11px] text-white truncate">{r.name}</span>
-                                <span className="flex gap-0.5">{r.vs.map((v) => <TierChip key={v.enemy} tier={v.tier} faded={!v.known} />)}</span>
-                                <span className="font-mono text-[11px] text-cyan-400 w-7 text-right">{r.score}</span>
-                            </button>
-                        ))}
-                    </div>
+                <div className="flex flex-wrap gap-1">
+                    {alts.map((r, i) => (
+                        <button key={r.name} onClick={() => onDetail(r.name)} className="flex items-center gap-1 rounded-md bg-slate-800/80 border border-white/5 pl-0.5 pr-1.5 py-0.5 active:bg-slate-700">
+                            <Avatar name={r.name} size={18} images={images} />
+                            <span className="text-[10px] text-white">{i + 2}. {r.name}</span>
+                            <span className="font-mono text-[10px] text-cyan-400">{r.score}</span>
+                        </button>
+                    ))}
                 </div>
             )}
 
+            <div>
+                <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-red-400">
+                        Enemy picks {unknownEnemies > 0 && <span className="text-yellow-300 normal-case tracking-normal">· {unknownEnemies} to name, tap {unknownEnemies > 1 ? 'them' : 'it'}</span>}
+                    </span>
+                    <button onClick={() => onAdd('enemy')} className="text-[9px] uppercase font-bold text-gray-400 active:text-white flex items-center gap-0.5"><Icons.Plus size={10} /> Add</button>
+                </div>
+                {reading ? (
+                    <div className="grid grid-cols-5 gap-1">
+                        {g('pickE').map((s) => <SlotTile key={s.id} slot={s} size={50} images={images} onTap={() => onSlot(s)} />)}
+                    </div>
+                ) : (
+                    <div className="text-[10px] text-gray-500">Screen reading is off. Use <b>Add</b>, or turn it on in ⚙.</div>
+                )}
+                <ManualChips names={draft.manual.enemy} zone="enemy" images={images} onRemove={onRemoveManual} />
+            </div>
+
+            <div>
+                <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-amber-300">Bans</span>
+                    <button onClick={() => onAdd('ban')} className="text-[9px] uppercase font-bold text-gray-400 active:text-white flex items-center gap-0.5"><Icons.Plus size={10} /> Add</button>
+                </div>
+                {reading && (
+                    <div className="flex items-start justify-between gap-1">
+                        <div className="flex gap-0.5">{g('banA').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} />)}</div>
+                        <div className="flex gap-0.5">{g('banE').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} />)}</div>
+                    </div>
+                )}
+                {draft.ban.length > 0 && <div className="text-[10px] text-gray-400 mt-1 leading-snug">{draft.ban.map((b) => b.name).join(', ')}</div>}
+                <ManualChips names={draft.manual.ban} zone="ban" images={images} onRemove={onRemoveManual} />
+            </div>
+
+            <div>
+                <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-cyan-300">Your team</span>
+                    <button onClick={() => onAdd('ally')} className="text-[9px] uppercase font-bold text-gray-400 active:text-white flex items-center gap-0.5"><Icons.Plus size={10} /> Add</button>
+                </div>
+                {reading && (
+                    <div className="grid grid-cols-5 gap-1">
+                        {g('pickA').map((s) => <SlotTile key={s.id} slot={s} size={30} images={images} onTap={() => onSlot(s)} quiet />)}
+                    </div>
+                )}
+                <ManualChips names={draft.manual.ally} zone="ally" images={images} onRemove={onRemoveManual} />
+            </div>
+
             {recs.unavailable.length > 0 && (
                 <div className="text-[9px] text-gray-500 leading-snug">
-                    Unavailable: {recs.unavailable.map((u) => `${u.name} (${ZONE_META[u.zone].short.toLowerCase()})`).join(', ')}
+                    Skipped (taken): {recs.unavailable.map((u) => u.name).join(', ')}
+                </div>
+            )}
+            {!hasData && (
+                <div className="text-[9px] text-yellow-300/90 leading-snug">
+                    No matchup data in the app yet, so every jungler scores the same. Restore your backup in the app&apos;s <b>Data Hub</b>.
                 </div>
             )}
 
             <div className="flex gap-1 pt-1">
                 <button onClick={onReset} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-white/10 text-[10px] font-bold uppercase text-gray-300 flex items-center justify-center gap-1 active:bg-slate-700">
-                    <Icons.RotateCcw size={11} /> New draft
+                    <Icons.RotateCcw size={11} /> Clear
                 </button>
                 <button onClick={() => native('openApp')} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-white/10 text-[10px] font-bold uppercase text-gray-300 flex items-center justify-center gap-1 active:bg-slate-700">
                     <XIcons.External size={11} /> Open app
                 </button>
             </div>
-            <div className="text-[9px] text-gray-600 text-center">Tap a hero to remove it · tap a pick for matchup notes</div>
+            <div className="text-[9px] text-gray-600 text-center">
+                {!reading ? 'Manual mode' : !scan ? 'Starting…' : scan.visible ? `Reading the draft · ${scan.ms} ms` : 'Waiting for the draft screen'}
+            </div>
         </div>
     );
 }
 
-// ------------------------------------------------------------------ add heroes by tapping
-function AddView({ target, setTarget, draft, data, onAdd, onDone }) {
+// ------------------------------------------------------------------ hero picker (shared by Add and Teach)
+function HeroGrid({ data, images, onPick, marks = {}, autoFocus = false }) {
     const [query, setQuery] = useState('');
     const [role, setRole] = useState('All');
-    const placed = {};
-    ZONES.forEach((z) => draft[z].forEach((h) => { placed[h.name] = z; }));
     let heroes = ALL_HEROES.filter((h) => h.name !== 'Unpicked');
     data.junglerList.forEach((n) => { if (!heroes.find((h) => h.name === n)) heroes.push({ name: n, role: HERO_ROLES.JUNGLE }); });
     if (role !== 'All') heroes = heroes.filter((h) => h.role === role || (role === HERO_ROLES.JUNGLE && data.junglerList.includes(h.name)));
     if (query) heroes = heroes.filter((h) => normKey(h.name).includes(normKey(query)));
     heroes = [...heroes].sort((a, b) => a.name.localeCompare(b.name));
-
     return (
-        <div className="flex flex-col h-full animate-fadeIn">
-            <div className="p-2 space-y-1.5 border-b border-white/10 bg-slate-900/80">
-                <div className="flex gap-1">
-                    {ZONES.map((z) => (
-                        <button key={z} onClick={() => setTarget(z)} className={`flex-1 py-1 rounded-md text-[10px] font-bold uppercase border ${target === z ? `${ZONE_META[z].btn} border-transparent text-white` : 'bg-slate-800 border-white/10 text-gray-400'}`}>
-                            {ZONE_META[z].short} {draft[z].length}/{ZONE_META[z].cap}
-                        </button>
-                    ))}
-                    <button onClick={onDone} className="px-2 rounded-md bg-cyan-600 text-white text-[10px] font-bold uppercase">Done</button>
-                </div>
+        <>
+            <div className="px-2 pb-1.5 space-y-1.5">
                 <div className="relative">
                     <Icons.Search size={12} className="absolute left-2 top-2 text-gray-500" />
                     <input
                         value={query}
+                        autoFocus={autoFocus}
                         onChange={(e) => setQuery(e.target.value)}
                         onFocus={() => native('setKeyboard', true)}
                         onBlur={() => native('setKeyboard', false)}
@@ -489,33 +396,79 @@ function AddView({ target, setTarget, draft, data, onAdd, onDone }) {
                     ))}
                 </div>
             </div>
-            <div className="flex-1 overflow-y-auto scrollbar-hide p-2 grid grid-cols-5 gap-1 content-start">
+            <div className="px-2 pb-2 grid grid-cols-5 gap-1 content-start">
                 {heroes.map((h) => {
-                    const z = placed[h.name];
+                    const mark = marks[h.name];
                     return (
-                        <button key={h.name} onClick={() => onAdd(target, h.name)} className={`flex flex-col items-center rounded-lg py-1 border ${z ? `${ZONE_META[z].border} ${ZONE_META[z].fill}` : 'border-transparent active:bg-slate-700'}`}>
-                            <Avatar name={h.name} size={36} images={data.customImages} />
+                        <button key={h.name} onClick={() => onPick(h.name)} className={`flex flex-col items-center rounded-lg py-1 border ${mark ? `${mark.border} ${mark.fill}` : 'border-transparent active:bg-slate-700'}`}>
+                            <Avatar name={h.name} size={36} images={images} />
                             <span className="text-[9px] text-gray-300 mt-0.5 truncate w-full text-center px-0.5">{h.name}</span>
-                            {z && <span className={`text-[7px] uppercase font-bold ${ZONE_META[z].text}`}>{ZONE_META[z].short}</span>}
+                            {mark && <span className={`text-[7px] uppercase font-bold ${mark.text}`}>{mark.label}</span>}
                         </button>
                     );
                 })}
                 {heroes.length === 0 && <div className="col-span-5 text-center text-gray-500 text-[10px] py-6">No hero matches &ldquo;{query}&rdquo;</div>}
             </div>
+        </>
+    );
+}
+
+function AddView({ target, setTarget, draft, data, images, onAdd, onDone }) {
+    const marks = {};
+    ZONES.forEach((z) => draft[z].forEach((h) => { marks[h.name] = { ...ZONE_META[z], label: ZONE_META[z].short }; }));
+    return (
+        <div className="animate-fadeIn">
+            <div className="p-2 flex gap-1">
+                {ZONES.map((z) => (
+                    <button key={z} onClick={() => setTarget(z)} className={`flex-1 py-1 rounded-md text-[10px] font-bold uppercase border ${target === z ? `${ZONE_META[z].btn} border-transparent text-white` : 'bg-slate-800 border-white/10 text-gray-400'}`}>
+                        {ZONE_META[z].short} {draft[z].length}/{ZONE_META[z].cap}
+                    </button>
+                ))}
+                <button onClick={onDone} className="px-2 rounded-md bg-cyan-600 text-white text-[10px] font-bold uppercase">Done</button>
+            </div>
+            <HeroGrid data={data} images={images} marks={marks} onPick={(name) => onAdd(target, name)} />
+        </div>
+    );
+}
+
+function TeachView({ slot, data, images, onTeach, onBack }) {
+    if (!slot) return null;
+    const meta = GROUP_META[slot.group];
+    const current = isHero(slot.label) ? slot.label : null;
+    return (
+        <div className="animate-fadeIn">
+            <div className="p-2 flex items-center gap-2">
+                <BackBtn onClick={onBack} />
+                <span className="flex-1" />
+            </div>
+            <div className="px-2 pb-2 flex items-center gap-2">
+                <div className={`shrink-0 overflow-hidden border-2 ${meta.border} ${slot.kind === 'ban' ? 'rounded-full' : 'rounded-lg'} bg-slate-800`} style={{ width: 60, height: 60 }}>
+                    {slot.thumb ? <img src={slot.thumb} alt="" className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-gray-500">?</span>}
+                </div>
+                <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-black text-white leading-tight">{current ? `Not ${current}?` : 'Who is this?'}</div>
+                    <div className={`text-[10px] ${meta.text}`}>{meta.label}, slot {slot.i + 1}</div>
+                    <div className="text-[9px] text-gray-500 leading-tight mt-0.5">Pick the hero once and it&apos;s recognised automatically from now on.</div>
+                </div>
+            </div>
+            <div className="px-2 pb-2">
+                <button onClick={() => onTeach(V.EMPTY)} className="w-full py-1.5 rounded-md bg-slate-800 border border-white/10 text-gray-300 text-[10px] font-bold uppercase">It&apos;s empty / not a hero</button>
+            </div>
+            <HeroGrid data={data} images={images} onPick={(name) => onTeach(name)} />
         </div>
     );
 }
 
 // ------------------------------------------------------------------ matchup detail
-function DetailView({ name, recs, data, onBack }) {
+function DetailView({ name, recs, data, images, onBack }) {
     const row = recs.rows.find((r) => r.name === name);
     const mu = data.matchupData[name] || {};
     const vs = row && row.vs.length ? row.vs : Object.entries(mu).map(([enemy, m]) => ({ enemy, tier: m.tier, known: true, note: m.quickNote, comment: m.comment }));
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
-            <button onClick={onBack} className="flex items-center gap-1 text-[10px] text-cyan-400 uppercase font-bold"><XIcons.Back size={12} /> Back</button>
+            <BackBtn onClick={onBack} />
             <div className="flex items-center gap-2">
-                <Avatar name={name} size={48} images={data.customImages} />
+                <Avatar name={name} size={48} images={images} />
                 <div>
                     <div className="text-lg font-black text-white leading-tight">{name}</div>
                     {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Avg tier' : 'Score'} <span className="text-cyan-400 font-mono">{row.score}</span>{row.conf != null && <> · {row.conf}% confidence</>}</div>}
@@ -525,7 +478,7 @@ function DetailView({ name, recs, data, onBack }) {
             {vs.map((v) => (
                 <div key={v.enemy} className="rounded-lg bg-slate-800/70 border border-white/5 p-1.5">
                     <div className="flex items-center gap-1.5">
-                        <Avatar name={v.enemy} size={22} images={data.customImages} />
+                        <Avatar name={v.enemy} size={22} images={images} />
                         <span className="flex-1 text-[11px] text-white">vs {v.enemy}</span>
                         <TierChip tier={v.tier} faded={!v.known} />
                         {!v.known && <span className="text-[8px] text-gray-500">unranked</span>}
@@ -538,249 +491,282 @@ function DetailView({ name, recs, data, onBack }) {
     );
 }
 
-// ------------------------------------------------------------------ calibration / settings
-const pct = (v) => `${(v * 100).toFixed(2)}%`;
-const zoneStyle = (r) => ({ left: pct(r.x0), top: pct(r.y0), width: pct(r.x1 - r.x0), height: pct(r.y1 - r.y0) });
-const boxStyle = (b) => ({ left: pct(b[0]), top: pct(b[1]), width: pct(b[2] - b[0]), height: pct(b[3] - b[1]) });
+// ------------------------------------------------------------------ settings / calibration
+const pct = (v) => `${(v * 100).toFixed(3)}%`;
 
 const Slider = ({ label, value, onChange }) => (
     <label className="flex items-center gap-1.5 text-[10px] text-gray-400">
         <span className="w-11 shrink-0">{label}</span>
-        <input type="range" min="0" max="100" value={Math.round(value * 100)} onChange={(e) => onChange(Number(e.target.value) / 100)} className="flex-1 accent-cyan-500" />
-        <span className="w-6 text-right font-mono text-gray-300">{Math.round(value * 100)}</span>
+        <input type="range" min="0" max="1000" value={Math.round(value * 1000)} onChange={(e) => onChange(Number(e.target.value) / 1000)} className="flex-1 accent-cyan-500" />
+        <span className="w-8 text-right font-mono text-gray-300">{(value * 100).toFixed(1)}</span>
     </label>
 );
 
-function CalibrateView({ settings, setSettings, capture, snapshot, heroIndex, lastScan, onBack }) {
-    const zones = settings.zones;
-    const [editing, setEditing] = useState('enemy');
-    const found = useMemo(() => (snapshot ? detectHeroes(snapshot, zones, heroIndex) : []), [snapshot, zones, heroIndex]);
-    const setZone = (z, key, val) => setSettings((s) => {
-        const r = { ...s.zones[z], [key]: val };
-        if (key === 'x0' && r.x0 > r.x1) r.x1 = r.x0;
-        if (key === 'x1' && r.x1 < r.x0) r.x0 = r.x1;
-        if (key === 'y0' && r.y0 > r.y1) r.y1 = r.y0;
-        if (key === 'y1' && r.y1 < r.y0) r.y0 = r.y1;
-        return { ...s, zones: { ...s.zones, [z]: r } };
+function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, learnedCount, onLearned, onBack }) {
+    const [editing, setEditing] = useState('pickE');
+    const [confirmReset, setConfirmReset] = useState(false);
+    const layout = settings.layout;
+    const box = layout[editing];
+    const setBox = (key, val) => setSettings((s) => {
+        const b = { ...s.layout[editing], [key]: val };
+        if (b.x0 > b.x1) [b.x0, b.x1] = key === 'x0' ? [b.x0, b.x0] : [b.x1, b.x1];
+        if (b.y0 > b.y1) [b.y0, b.y1] = key === 'y0' ? [b.y0, b.y0] : [b.y1, b.y1];
+        return { ...s, layout: { ...s.layout, [editing]: b } };
     });
-    const swapSides = () => setSettings((s) => ({ ...s, zones: { ...s.zones, ally: s.zones.enemy, enemy: s.zones.ally } }));
-    const resetZones = () => setSettings((s) => ({ ...s, zones: DEFAULT_ZONES }));
-    const z = zones[editing];
+    const slotRects = (g) => {
+        if (!snapshot) return [];
+        const out = [];
+        for (let i = 0; i < 5; i++) {
+            const r = V.slotRect(g, layout[g], i, snapshot.w, snapshot.h);
+            out.push({ left: pct(r.x / snapshot.w), top: pct(r.y / snapshot.h), width: pct(r.w / snapshot.w), height: pct(r.h / snapshot.h) });
+        }
+        return out;
+    };
+    const useColours = () => {
+        const lm = engine.sampleLandmark(layout);
+        if (lm) setSettings((s) => ({ ...s, landmark: lm }));
+    };
 
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
-            <button onClick={onBack} className="flex items-center gap-1 text-[10px] text-cyan-400 uppercase font-bold"><XIcons.Back size={12} /> Back</button>
+            <BackBtn onClick={onBack} />
 
             <div className={`rounded-lg border p-2 text-[10px] leading-snug ${capture.available ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-500/30 bg-yellow-500/10 text-yellow-200'}`}>
                 {capture.available
-                    ? <>Screen reading is <b>on</b>. {lastScan && lastScan.t ? `Last scan ${Math.max(0, Math.round((Date.now() - lastScan.t) / 1000))}s ago: ${lastScan.error ? lastScan.error : `${lastScan.lines} text lines, ${lastScan.matched} hero names`}.` : 'Waiting for the first scan…'}</>
+                    ? <>Screen reading is <b>on</b>. {scan ? (scan.error ? scan.error : scan.visible ? `Draft screen found (${scan.lm}/8 checks), ${scan.ms} ms per read.` : `No draft screen right now (${scan.lm}/8 checks).`) : 'Waiting for the first image…'}</>
                     : <>Screen reading is <b>off</b>, so only manual input works.
                         <button onClick={() => native('requestCapture')} className="block mt-1.5 w-full py-1.5 rounded-md bg-cyan-600 text-white font-bold uppercase text-[10px]">Turn on screen reading</button></>}
             </div>
 
             <div className="rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1">
-                <Toggle on={settings.autoScan} onChange={(v) => setSettings((s) => ({ ...s, autoScan: v }))} label="Auto-scan the draft" hint="Reads the screen every ~1s during a draft, slower otherwise." />
-                <Toggle on={settings.autoReset} onChange={(v) => setSettings((s) => ({ ...s, autoReset: v }))} label="Auto-clear for a new draft" hint="Starts a fresh draft when heroes show up after 3+ minutes of nothing." />
+                <Toggle on={settings.autoScan} onChange={(v) => setSettings((s) => ({ ...s, autoScan: v }))} label="Read the draft automatically" hint="About every 0.7 s on the draft screen, every 2 s otherwise." />
             </div>
 
-            <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">Detection zones</div>
+            <button onClick={onLearned} className="w-full flex items-center justify-between rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1.5 text-left">
+                <span className="text-[11px] text-white">Learned hero pictures</span>
+                <span className="text-[10px] text-cyan-300">{learnedCount} · manage ›</span>
+            </button>
+
+            <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400 pt-1">Slot positions</div>
             <div className="text-[10px] text-gray-400 leading-snug">
-                Open a draft in game, tap <b>Snapshot</b>, then move the boxes over where the game shows the enemy picks, your team&apos;s picks and the bans. Green boxes are hero names that were read.
+                Already set for 20:9 phones. If tiles show the wrong part of the screen: open a draft, tap <b>Snapshot</b>, then move each group&apos;s box until the small boxes sit on the ban icons and pick portraits.
             </div>
             <button onClick={() => native('requestSnapshot')} disabled={!capture.available} className="w-full py-1.5 rounded-md bg-slate-700 border border-white/10 text-white text-[10px] font-bold uppercase flex items-center justify-center gap-1 disabled:opacity-40">
                 <XIcons.Camera size={12} /> Snapshot the screen
             </button>
 
             <div className="relative w-full rounded-md overflow-hidden border border-white/10 bg-slate-900" style={{ aspectRatio: snapshot ? `${snapshot.w} / ${snapshot.h}` : '20 / 9' }}>
-                {snapshot && snapshot.img && <img src={snapshot.img} alt="" className="absolute inset-0 w-full h-full" />}
-                {ZONES.map((k) => (
-                    <div key={k} className={`absolute border-2 ${ZONE_META[k].border} ${ZONE_META[k].fill} ${editing === k ? '' : 'opacity-50'}`} style={zoneStyle(zones[k])}>
-                        <span className={`absolute left-0.5 top-0 text-[8px] font-bold uppercase ${ZONE_META[k].text}`}>{ZONE_META[k].short}</span>
-                    </div>
-                ))}
-                {snapshot && snapshot.lines.map((l, i) => <div key={i} className="absolute border border-white/30" style={boxStyle(l.b)} />)}
-                {found.map((f, i) => <div key={`f${i}`} className={`absolute border-2 ${f.zone ? 'border-green-400' : 'border-gray-400'}`} style={boxStyle(f.b)} />)}
+                {snapshot && <img src={snapshot.img} alt="" className="absolute inset-0 w-full h-full" />}
+                {!snapshot && <div className="absolute inset-0 flex items-center justify-center text-[10px] text-gray-600">No snapshot yet</div>}
+                {V.GROUP_KEYS.map((g) => slotRects(g).map((st, i) => (
+                    <div key={g + i} className={`absolute border ${GROUP_META[g].border} ${g === editing ? 'border-2' : 'opacity-50'} ${V.GROUPS[g].dir === 'h' ? 'rounded-full' : ''}`} style={st} />
+                )))}
             </div>
 
-            <div className="flex gap-1">
-                {ZONES.map((k) => (
-                    <button key={k} onClick={() => setEditing(k)} className={`flex-1 py-1 rounded-md text-[10px] font-bold uppercase border ${editing === k ? `${ZONE_META[k].btn} border-transparent text-white` : 'bg-slate-800 border-white/10 text-gray-400'}`}>{ZONE_META[k].short}</button>
+            <div className="grid grid-cols-4 gap-1">
+                {V.GROUP_KEYS.map((g) => (
+                    <button key={g} onClick={() => setEditing(g)} className={`py-1 rounded-md text-[9px] font-bold uppercase border ${editing === g ? `${GROUP_META[g].border} bg-white/10 text-white` : 'bg-slate-800 border-white/10 text-gray-400'}`}>{GROUP_META[g].short}</button>
                 ))}
             </div>
             <div className="space-y-0.5">
-                <Slider label="Left" value={z.x0} onChange={(v) => setZone(editing, 'x0', v)} />
-                <Slider label="Right" value={z.x1} onChange={(v) => setZone(editing, 'x1', v)} />
-                <Slider label="Top" value={z.y0} onChange={(v) => setZone(editing, 'y0', v)} />
-                <Slider label="Bottom" value={z.y1} onChange={(v) => setZone(editing, 'y1', v)} />
+                <Slider label="Left" value={box.x0} onChange={(v) => setBox('x0', v)} />
+                <Slider label="Right" value={box.x1} onChange={(v) => setBox('x1', v)} />
+                <Slider label="Top" value={box.y0} onChange={(v) => setBox('y0', v)} />
+                <Slider label="Bottom" value={box.y1} onChange={(v) => setBox('y1', v)} />
             </div>
             <div className="flex gap-1">
-                <button onClick={swapSides} className="flex-1 py-1 rounded-md bg-slate-800 border border-white/10 text-[10px] text-gray-300 uppercase font-bold">Swap ally/enemy</button>
-                <button onClick={resetZones} className="flex-1 py-1 rounded-md bg-slate-800 border border-white/10 text-[10px] text-gray-300 uppercase font-bold">Reset zones</button>
+                <button onClick={useColours} disabled={!snapshot} className="flex-1 py-1 rounded-md bg-slate-800 border border-white/10 text-[9px] text-gray-300 uppercase font-bold disabled:opacity-40">Remember this draft screen</button>
+                <button onClick={() => setSettings((s) => ({ ...s, layout: V.DEFAULT_LAYOUT, landmark: V.DEFAULT_LANDMARK }))} className="flex-1 py-1 rounded-md bg-slate-800 border border-white/10 text-[9px] text-gray-300 uppercase font-bold">Reset positions</button>
             </div>
+            <div className="text-[9px] text-gray-500 leading-snug">&ldquo;Remember this draft screen&rdquo; is only needed if the draft screen is never found (e.g. the game changed its colours): use it on a draft snapshot.</div>
 
-            {snapshot && (
-                <div className="space-y-1">
-                    <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">Heroes read in snapshot ({found.length})</div>
-                    {found.length === 0 && <div className="text-[10px] text-gray-500">No hero names found in the text on screen.</div>}
-                    <div className="flex flex-wrap gap-1">
-                        {found.map((f, i) => (
-                            <span key={i} className={`text-[10px] px-1.5 py-0.5 rounded border ${f.zone ? `${ZONE_META[f.zone].border} ${ZONE_META[f.zone].text}` : 'border-white/10 text-gray-500'}`}>
-                                {f.name}{f.exact ? '' : '≈'} · {f.zone ? ZONE_META[f.zone].short : 'no zone'}
-                            </span>
+            <button
+                onClick={() => (confirmReset ? native('stop') : setConfirmReset(true))}
+                className="w-full py-1.5 rounded-md bg-red-900/40 border border-red-500/30 text-red-300 text-[10px] font-bold uppercase flex items-center justify-center gap-1"
+            >
+                <XIcons.Power size={12} /> {confirmReset ? 'Tap again to stop the overlay' : 'Stop overlay'}
+            </button>
+        </div>
+    );
+}
+
+function LearnedView({ engine, version, onChanged, onBack }) {
+    const [confirmAll, setConfirmAll] = useState(false);
+    const refs = useMemo(() => engine.refs(), [engine, version]);
+    const byHero = {};
+    refs.forEach((r) => { (byHero[r.h] = byHero[r.h] || []).push(r); });
+    const names = Object.keys(byHero).sort((a, b) => (a === V.EMPTY) - (b === V.EMPTY) || a.localeCompare(b));
+    const kindLabel = { pickE: 'enemy', pickA: 'ally', ban: 'ban' };
+    return (
+        <div className="p-2 space-y-2 animate-fadeIn">
+            <BackBtn onClick={onBack} />
+            <div className="text-[10px] text-gray-400 leading-snug">Pictures you named. If a hero keeps getting recognised wrong, remove its pictures here and name it again.</div>
+            {names.length === 0 && <div className="text-[10px] text-gray-500 py-4 text-center">Nothing learned yet. Tap a “?” tile during a draft to name it.</div>}
+            {names.map((h) => (
+                <div key={h} className="flex items-center gap-2 rounded-lg bg-slate-800/70 border border-white/5 p-1">
+                    <div className="flex -space-x-2">
+                        {byHero[h].slice(-4).map((r, i) => (
+                            <div key={i} className={`w-7 h-7 overflow-hidden border border-slate-900 bg-slate-700 ${r.k === 'ban' ? 'rounded-full' : 'rounded'}`}>
+                                {r.t && <img src={r.t} alt="" className="w-full h-full object-cover" />}
+                            </div>
                         ))}
                     </div>
-                    <details className="text-[10px] text-gray-400">
-                        <summary className="uppercase text-[9px] font-bold tracking-widest">All text read ({snapshot.lines.length} lines)</summary>
-                        <div className="mt-1 max-h-40 overflow-y-auto font-mono text-[9px] leading-snug bg-black/30 rounded p-1">
-                            {snapshot.lines.map((l, i) => <div key={i}>{l.t}</div>)}
-                        </div>
-                    </details>
+                    <div className="flex-1 min-w-0">
+                        <div className="text-[11px] text-white truncate">{h === V.EMPTY ? 'Empty / not a hero' : h}</div>
+                        <div className="text-[9px] text-gray-500">{byHero[h].map((r) => kindLabel[r.k]).join(', ')}</div>
+                    </div>
+                    <button onClick={() => { engine.forget((r) => r.h === h); onChanged(); }} className="p-1.5 text-gray-400 active:text-red-400"><Icons.Trash2 size={13} /></button>
                 </div>
+            ))}
+            {names.length > 0 && (
+                <button
+                    onClick={() => { if (confirmAll) { engine.forget(() => true); setConfirmAll(false); onChanged(); } else setConfirmAll(true); }}
+                    className="w-full py-1.5 rounded-md bg-red-900/40 border border-red-500/30 text-red-300 text-[10px] font-bold uppercase"
+                >
+                    {confirmAll ? 'Tap again to forget everything' : 'Forget all pictures'}
+                </button>
             )}
-
-            <button onClick={() => native('stop')} className="w-full py-1.5 rounded-md bg-red-900/40 border border-red-500/30 text-red-300 text-[10px] font-bold uppercase flex items-center justify-center gap-1">
-                <XIcons.Power size={12} /> Stop overlay
-            </button>
         </div>
     );
 }
 
 // ------------------------------------------------------------------ app
 function OverlayApp() {
+    const engine = useMemo(() => V.createEngine(), []);
     const [data, setData] = useState(loadData);
     const [settings, setSettings] = useState(loadSettings);
     const [manual, setManual] = useState(emptyManual);
-    const [auto, setAuto] = useState(emptyAuto);
-    const [suppressed, setSuppressed] = useState([]);
     const [capture, setCapture] = useState(lastCaptureState);
-    const [lastScan, setLastScan] = useState(null);
+    const [slots, setSlots] = useState(() => engine.view());
+    const [scan, setScan] = useState(null);
     const [snapshot, setSnapshot] = useState(null);
+    const [learnedVersion, setLearnedVersion] = useState(0);
     const [view, setView] = useState('main');
     const [addTarget, setAddTarget] = useState('enemy');
+    const [teachId, setTeachId] = useState(null);
     const [detail, setDetail] = useState(null);
-    const [mode, setMode] = useState('idle'); // active | idle | done
-    const lastDetectAt = useRef(0);
-    const doneAt = useRef(0);
+    const [active, setActive] = useState(false);
+    const busy = useRef(false);
+    const lastVisibleAt = useRef(0);
+    const slotsKey = useRef('');
+    const hadContent = useRef(false);
 
-    const heroIndex = useMemo(() => buildHeroIndex(data.junglerList), [data.junglerList]);
-    const draft = useMemo(() => composeDraft(manual, auto, suppressed), [manual, auto, suppressed]);
+    const heroThumbs = useMemo(() => engine.heroThumbs(), [engine, learnedVersion]);
+    const images = useMemo(() => ({ ...heroThumbs, ...data.customImages }), [heroThumbs, data.customImages]);
+    const learnedCount = useMemo(() => engine.refs().length, [engine, learnedVersion]);
+
+    const draft = useMemo(() => {
+        const fromScreen = (g) => slots.filter((s) => s.group === g && isHero(s.label)).map((s) => s.label);
+        const merge = (names, cap) => {
+            const seen = new Set();
+            return names.filter((n) => !seen.has(n) && seen.add(n)).slice(0, cap).map((name) => ({ name }));
+        };
+        return {
+            enemy: merge([...fromScreen('pickE'), ...manual.enemy], 5),
+            ban: merge([...fromScreen('banA'), ...fromScreen('banE'), ...manual.ban], 10),
+            ally: merge([...fromScreen('pickA'), ...manual.ally], 5),
+            manual,
+        };
+    }, [slots, manual]);
+    const unknownEnemies = slots.filter((s) => s.group === 'pickE' && s.label === V.UNKNOWN && !s.covered).length;
     const recs = useMemo(() => recommend(draft, data), [draft, data]);
     const hasData = Object.keys(data.matchupData).length > 0;
 
     useEffect(() => { localStorage.setItem(KEYS.settings, JSON.stringify(settings)); }, [settings]);
-    useEffect(() => { native('setBadge', badgeText(recs, draft)); }, [recs, draft]);
-
-    const modeFor = (enemyCount, now) => {
-        if (enemyCount >= 5) return 'done';
-        return lastDetectAt.current && now - lastDetectAt.current < ACTIVE_WINDOW_MS ? 'active' : 'idle';
-    };
+    useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies)); }, [recs, draft, unknownEnemies]);
     useEffect(() => {
-        const m = modeFor(draft.enemy.length, Date.now());
-        if (m === 'done' && mode !== 'done') doneAt.current = Date.now();
-        setMode(m);
-    }, [draft.enemy.length]);
-    useEffect(() => {
-        const interval = mode === 'active' ? settings.intervalMs : mode === 'done' ? DONE_MS : IDLE_MS;
-        native('setAutoScan', !!(settings.autoScan && capture.available), interval);
-    }, [settings.autoScan, settings.intervalMs, mode, capture.available]);
+        native('setAutoScan', !!(settings.autoScan && capture.available), active ? ACTIVE_MS : IDLE_MS);
+    }, [settings.autoScan, capture.available, active]);
 
-    const resetDraft = () => {
-        setManual(emptyManual());
-        setAuto(emptyAuto());
-        setSuppressed([]);
-        lastDetectAt.current = 0;
-        doneAt.current = 0;
-        setMode('idle');
+    const publishSlots = () => {
+        const v = engine.view();
+        const key = v.map((s) => `${s.label}|${s.covered ? 1 : 0}|${s.thumb ? s.thumb.length : 0}`).join(',');
+        if (key !== slotsKey.current) {
+            slotsKey.current = key;
+            setSlots(v);
+        }
+        return v;
     };
 
     useBus('capture', (c) => setCapture(c || { available: false }));
     useBus('shown', () => setData(loadData()));
-    useBus('snapshot', (snap) => setSnapshot(snap && snap.lines ? snap : null));
     useEffect(() => {
         const onStorage = () => setData(loadData());
         window.addEventListener('storage', onStorage);
         return () => window.removeEventListener('storage', onStorage);
     }, []);
 
-    useBus('scan', (scan) => {
-        const now = Date.now();
-        if (!scan || scan.error || !Array.isArray(scan.lines)) {
-            setLastScan({ t: now, error: (scan && scan.error) || 'scan failed' });
+    useBus('frame', async (frame) => {
+        if (!frame || frame.error || !frame.img) {
+            setScan({ t: Date.now(), error: (frame && frame.error) || 'No image', lm: 0 });
             return;
         }
-        // one vote per hero per zone per scan
-        const seen = new Map();
-        detectHeroes(scan, settings.zones, heroIndex).forEach((f) => {
-            if (!f.zone) return;
-            const key = `${f.zone}:${f.name}`;
-            const prev = seen.get(key);
-            if (!prev || (f.exact && !prev.exact)) seen.set(key, f);
-        });
-        const found = [...seen.values()];
-        setLastScan({ t: now, lines: scan.lines.length, matched: found.length });
-        if (!found.length) {
-            setMode((m) => (m === 'active' && now - lastDetectAt.current >= ACTIVE_WINDOW_MS ? 'idle' : m));
-            return;
+        if (busy.current) return; // still working on the previous image
+        busy.current = true;
+        try {
+            const r = await engine.process(frame, { layout: settings.layout, landmark: settings.landmark });
+            const now = Date.now();
+            if (frame.snap) setSnapshot({ img: frame.img, w: frame.w, h: frame.h });
+            setScan({ t: now, visible: r.visible, ms: r.ms, lm: r.landmark.ok });
+            if (r.visible) lastVisibleAt.current = now;
+            setActive(now - lastVisibleAt.current < VISIBLE_HOLD_MS);
+            const v = publishSlots();
+            if (r.visible) {
+                // A fresh draft board (all empty) after a finished one: drop last game's manual entries.
+                const emptyBans = v.filter((s) => s.kind === 'ban' && s.label === V.EMPTY).length;
+                const emptyEnemy = v.filter((s) => s.group === 'pickE' && s.label === V.EMPTY).length;
+                const content = v.some((s) => isHero(s.label));
+                if (emptyBans >= 8 && emptyEnemy === 5 && !content && hadContent.current) {
+                    setManual(emptyManual());
+                    hadContent.current = false;
+                }
+                if (content) hadContent.current = true;
+            }
+        } catch (e) {
+            setScan({ t: Date.now(), error: `Couldn't read the image: ${e.message}`, lm: 0 });
+        } finally {
+            busy.current = false;
         }
-
-        let baseAuto = auto;
-        let baseManual = manual;
-        let baseSuppressed = suppressed;
-        const gapSinceLast = lastDetectAt.current ? now - lastDetectAt.current : 0;
-        const freshDraft = settings.autoReset && (
-            (mode === 'done' && now - doneAt.current > AUTO_RESET_GAP_MS) ||
-            (mode !== 'done' && gapSinceLast > AUTO_RESET_GAP_MS)
-        );
-        if (freshDraft) {
-            baseAuto = emptyAuto();
-            baseManual = emptyManual();
-            baseSuppressed = [];
-            setManual(baseManual);
-            setSuppressed(baseSuppressed);
-            doneAt.current = 0;
-        } else if (mode === 'done') {
-            return; // draft is complete: ignore stray names during the match
-        }
-
-        lastDetectAt.current = now;
-        const next = { enemy: { ...baseAuto.enemy }, ban: { ...baseAuto.ban }, ally: { ...baseAuto.ally } };
-        found.forEach((f) => {
-            const prev = next[f.zone][f.name] || { n: 0, exact: false };
-            next[f.zone][f.name] = { n: prev.n + 1, exact: prev.exact || f.exact };
-        });
-        setAuto(next);
-        const enemyCount = composeDraft(baseManual, next, baseSuppressed).enemy.length;
-        setMode(enemyCount >= 5 ? 'done' : 'active');
-        if (enemyCount >= 5) doneAt.current = now;
     });
 
-    const addHero = (zone, name) => {
-        setManual((m) => {
-            const next = { enemy: m.enemy.filter((n) => n !== name), ban: m.ban.filter((n) => n !== name), ally: m.ally.filter((n) => n !== name) };
-            if (!m[zone].includes(name)) next[zone] = [...next[zone], name];
-            return next;
-        });
-        setSuppressed((s) => s.filter((n) => n !== name));
+    const addManual = (zone, name) => setManual((m) => {
+        const next = { enemy: m.enemy.filter((n) => n !== name), ban: m.ban.filter((n) => n !== name), ally: m.ally.filter((n) => n !== name) };
+        if (!m[zone].includes(name)) next[zone] = [...next[zone], name];
+        return next;
+    });
+    const removeManual = (zone, name) => setManual((m) => ({ ...m, [zone]: m[zone].filter((n) => n !== name) }));
+    const zoneOfGroup = { pickE: 'enemy', banA: 'ban', banE: 'ban', pickA: 'ally' };
+    const onSlot = (slot) => {
+        if (capture.available && slot.canTeach) {
+            setTeachId(slot.id);
+            setView('teach');
+        } else {
+            setAddTarget(zoneOfGroup[slot.group]);
+            setView('add');
+        }
     };
-    const removeHero = (zone, h) => {
-        if (h.src === 'manual') setManual((m) => ({ ...m, [zone]: m[zone].filter((n) => n !== h.name) }));
-        else setSuppressed((s) => (s.includes(h.name) ? s : [...s, h.name]));
+    const teach = (hero) => {
+        if (teachId && engine.teach(teachId, hero)) {
+            setLearnedVersion((v) => v + 1);
+            publishSlots();
+        }
+        setView('main');
     };
 
-    const scanLabel = !capture.available ? 'manual' : !settings.autoScan ? 'paused' : mode === 'active' ? 'reading draft' : mode === 'done' ? 'draft done' : 'watching';
-    const dot = !capture.available ? 'bg-gray-500' : !settings.autoScan ? 'bg-yellow-500' : mode === 'active' ? 'bg-green-400 animate-pulse' : 'bg-green-700';
+    const dot = !capture.available ? 'bg-gray-500' : !settings.autoScan ? 'bg-yellow-500' : scan && scan.visible ? 'bg-green-400 animate-pulse' : 'bg-green-800';
+    const label = !capture.available ? 'manual' : !settings.autoScan ? 'paused' : scan && scan.visible ? 'reading draft' : 'waiting';
 
     return (
         <div className="h-screen w-full flex flex-col bg-slate-950/95 text-gray-100 text-[11px] select-none">
             <div className="flex items-center gap-1.5 px-2 py-1 border-b border-white/10 bg-slate-900 shrink-0">
                 <span className="font-black tracking-wider text-white text-[12px]">JUNGLER<span className="text-cyan-400">OS</span></span>
                 <span className="flex items-center gap-1 text-[9px] text-gray-400 uppercase tracking-wide">
-                    <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />{scanLabel}
+                    <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />{label}
                 </span>
                 <span className="flex-1" />
-                <IconBtn onClick={() => (capture.available ? native('scanNow') : native('requestCapture'))} title="Scan now"><XIcons.Scan size={13} /></IconBtn>
+                <IconBtn onClick={() => (capture.available ? native('scanNow') : native('requestCapture'))} title="Read now"><XIcons.Scan size={13} /></IconBtn>
                 <IconBtn onClick={() => { setAddTarget('enemy'); setView(view === 'add' ? 'main' : 'add'); }} title="Add heroes" active={view === 'add'}><Icons.Plus size={13} /></IconBtn>
-                <IconBtn onClick={() => setView(view === 'calibrate' ? 'main' : 'calibrate')} title="Settings" active={view === 'calibrate'}><XIcons.Settings size={13} /></IconBtn>
+                <IconBtn onClick={() => setView(view === 'settings' || view === 'learned' ? 'main' : 'settings')} title="Settings" active={view === 'settings' || view === 'learned'}><XIcons.Settings size={13} /></IconBtn>
             </div>
             <div className="flex-1 overflow-y-auto scrollbar-hide">
                 {view === 'main' && (
@@ -788,18 +774,26 @@ function OverlayApp() {
                         draft={draft}
                         recs={recs}
                         data={data}
+                        images={images}
                         hasData={hasData}
-                        onRemove={removeHero}
+                        slots={slots}
+                        capture={capture}
+                        scan={scan}
+                        unknownEnemies={unknownEnemies}
+                        onSlot={onSlot}
                         onAdd={(z) => { setAddTarget(z); setView('add'); }}
+                        onRemoveManual={removeManual}
                         onDetail={(n) => { setDetail(n); setView('detail'); }}
-                        onReset={resetDraft}
+                        onReset={() => setManual(emptyManual())}
                     />
                 )}
-                {view === 'add' && <AddView target={addTarget} setTarget={setAddTarget} draft={draft} data={data} onAdd={addHero} onDone={() => setView('main')} />}
-                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} onBack={() => setView('main')} />}
-                {view === 'calibrate' && (
-                    <CalibrateView settings={settings} setSettings={setSettings} capture={capture} snapshot={snapshot} heroIndex={heroIndex} lastScan={lastScan} onBack={() => setView('main')} />
+                {view === 'add' && <AddView target={addTarget} setTarget={setAddTarget} draft={draft} data={data} images={images} onAdd={addManual} onDone={() => setView('main')} />}
+                {view === 'teach' && <TeachView slot={slots.find((s) => s.id === teachId)} data={data} images={images} onTeach={teach} onBack={() => setView('main')} />}
+                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} onBack={() => setView('main')} />}
+                {view === 'settings' && (
+                    <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} onLearned={() => setView('learned')} onBack={() => setView('main')} />
                 )}
+                {view === 'learned' && <LearnedView engine={engine} version={learnedVersion} onChanged={() => { setLearnedVersion((v) => v + 1); publishSlots(); }} onBack={() => setView('settings')} />}
             </div>
         </div>
     );

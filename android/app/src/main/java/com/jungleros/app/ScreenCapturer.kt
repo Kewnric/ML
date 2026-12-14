@@ -16,8 +16,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import android.view.WindowManager
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
 /** Full size of the screen in its current rotation, in pixels. */
@@ -33,8 +35,10 @@ fun WindowManager.screenSize(): Point =
     }
 
 /**
- * Mirrors the screen into an ImageReader and hands out the most recent frame as a Bitmap.
- * Frames are only converted when asked for, so between scans it costs almost nothing.
+ * Mirrors the screen into a small ImageReader and hands out the latest frame as a JPEG.
+ *
+ * In [sparse] mode (used when no draft is on screen, e.g. during the match) mirroring is
+ * paused between grabs, so the phone isn't composing an extra copy of the game every frame.
  */
 class ScreenCapturer(
     context: Context,
@@ -43,11 +47,15 @@ class ScreenCapturer(
     resultData: Intent,
     private val onStopped: () -> Unit,
 ) {
+    class Frame(val base64Jpeg: String, val width: Int, val height: Int)
+
     companion object {
         private const val TAG = "JunglerOS"
 
-        // Text recognition doesn't need more than this; smaller frames are faster.
-        private const val MAX_SIDE = 1920
+        // Ban icons are ~40 px across at this size: plenty for recognition, cheap to encode.
+        private const val MAX_SIDE = 1280
+        private const val JPEG_QUALITY = 82
+        private const val FRESH_FRAME_TIMEOUT_MS = 450L
 
         /** The system "Start recording or casting?" dialog. Whole screen only, since the overlay sits on top of the game. */
         fun consentIntent(context: Context): Intent {
@@ -64,11 +72,17 @@ class ScreenCapturer(
     private val thread = HandlerThread("jos-capture").also { it.start() }
     private val handler = Handler(thread.looper)
     private val densityDpi = context.resources.displayMetrics.densityDpi
+
+    // Everything below is only touched on the capture thread.
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
-    private var latest: Image? = null // only touched on the capture thread
+    private var latest: Image? = null
     private var width = 0
     private var height = 0
+    private var attached = true
+    private var sparse = false
+    private var waiting: ((Frame?) -> Unit)? = null
+    private val waitTimeout = Runnable { waiting?.let { cb -> waiting = null; deliver(cb) } }
 
     @Volatile
     private var released = false
@@ -96,21 +110,45 @@ class ScreenCapturer(
         )
     }
 
-    /** Calls back on the main thread with a copy of the latest frame, or null if there is none yet. */
-    fun grab(callback: (Bitmap?) -> Unit) {
+    /** Pause mirroring between grabs (true) or keep it running for fast, frequent grabs (false). */
+    fun setSparse(on: Boolean) {
+        handler.post {
+            if (released) return@post
+            sparse = on
+            if (!on && !attached) attach()
+        }
+    }
+
+    /** Calls back on the main thread with the current screen as a JPEG, or null if there is none. */
+    fun grab(callback: (Frame?) -> Unit) {
         if (released) {
             callback(null)
             return
         }
         handler.post {
-            val bitmap = try {
-                followRotation()
-                latest?.let { toBitmap(it) }
-            } catch (t: Throwable) {
-                Log.w(TAG, "Frame grab failed", t)
-                null
+            if (released) {
+                main.post { callback(null) }
+                return@post
             }
-            main.post { callback(bitmap) }
+            try {
+                followRotation()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Resize failed", t)
+            }
+            // A previous grab still waiting for a fresh frame: answer it with what we have.
+            waiting?.let { old ->
+                waiting = null
+                handler.removeCallbacks(waitTimeout)
+                main.post { old(null) }
+            }
+            if (attached) {
+                deliver(callback)
+            } else {
+                // Mirroring was paused: resume and wait for a new frame so it isn't stale.
+                attach()
+                waiting = callback
+                handler.postDelayed(waitTimeout, FRESH_FRAME_TIMEOUT_MS)
+            }
         }
     }
 
@@ -119,6 +157,9 @@ class ScreenCapturer(
         released = true
         runCatching { projection.stop() }
         handler.post {
+            handler.removeCallbacks(waitTimeout)
+            waiting?.let { cb -> main.post { cb(null) } }
+            waiting = null
             runCatching { display?.release() }
             display = null
             latest?.close()
@@ -128,6 +169,27 @@ class ScreenCapturer(
             reader = null
             thread.quitSafely()
         }
+    }
+
+    private fun deliver(callback: (Frame?) -> Unit) {
+        val frame = try {
+            latest?.let { encode(it) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Frame encode failed", t)
+            null
+        }
+        if (sparse) detach()
+        main.post { callback(frame) }
+    }
+
+    private fun attach() {
+        display?.surface = reader?.surface
+        attached = true
+    }
+
+    private fun detach() {
+        display?.surface = null
+        attached = false
     }
 
     private fun captureSize(): Point {
@@ -148,6 +210,11 @@ class ScreenCapturer(
             if (image != null) {
                 latest?.close()
                 latest = image
+                waiting?.let { cb ->
+                    waiting = null
+                    handler.removeCallbacks(waitTimeout)
+                    deliver(cb)
+                }
             }
         }, handler)
         reader = r
@@ -167,8 +234,17 @@ class ScreenCapturer(
         latest = null
         val r = newReader(size.x, size.y)
         vd.resize(size.x, size.y, densityDpi)
-        vd.surface = r.surface
+        if (attached) vd.surface = r.surface
         old?.close()
+    }
+
+    private fun encode(image: Image): Frame {
+        val bitmap = toBitmap(image)
+        val out = ByteArrayOutputStream(96 * 1024)
+        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        val frame = Frame(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), bitmap.width, bitmap.height)
+        bitmap.recycle()
+        return frame
     }
 
     private fun toBitmap(image: Image): Bitmap {

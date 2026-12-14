@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -20,7 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Base64
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -45,7 +44,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -91,10 +89,11 @@ class OverlayService : Service() {
     private var pageReady = false
 
     private var capturer: ScreenCapturer? = null
-    private var scanner: TextScanner? = null
     private var scanBusy = false
+    private var scanStartedAt = 0L
     private var autoScan = false
-    private var scanIntervalMs = 4000L
+    private var scanIntervalMs = 2000L
+    private val prefs by lazy { getSharedPreferences("overlay", MODE_PRIVATE) }
 
     private val autoScanTick = object : Runnable {
         override fun run() {
@@ -148,8 +147,6 @@ class OverlayService : Service() {
         main.removeCallbacksAndMessages(null)
         capturer?.release()
         capturer = null
-        scanner?.close()
-        scanner = null
         if (overlayAdded) {
             runCatching { wm.removeView(bubble) }
             runCatching { wm.removeView(panel) }
@@ -246,11 +243,12 @@ class OverlayService : Service() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) },
             )
         }
+        // Default: just under the draft timer, where no ban icon or pick portrait sits.
         bubbleParams = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            x = dp(8)
-            y = (screen.y * 0.42f).toInt()
+            x = savedPosition("bubbleX", screen.x) ?: (screen.x / 2 - dp(24))
+            y = savedPosition("bubbleY", screen.y) ?: (screen.y * 0.12f).toInt()
         }
-        bubble.setOnTouchListener(DragTouch(bubbleParams, bubble) { showPanel() })
+        bubble.setOnTouchListener(DragTouch(bubbleParams, bubble, "bubble") { showPanel() })
 
         // Expanded state: a drag bar + the overlay web page.
         val grip = TextView(ui).apply {
@@ -292,7 +290,7 @@ class OverlayService : Service() {
         }
         panelParams = overlayParams(dp(360), dp(460)).apply { flags = BASE_FLAGS or FLAG_NOT_TOUCHABLE }
         sizePanel()
-        grip.setOnTouchListener(DragTouch(panelParams, panel, null))
+        grip.setOnTouchListener(DragTouch(panelParams, panel, "panel", null))
         panel.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE && keyboardOn) applyKeyboard(false)
             false
@@ -323,14 +321,28 @@ class OverlayService : Service() {
 
     private fun sizePanel() {
         val s = wm.screenSize()
-        panelParams.width = min(dp(360), (s.x * 0.92f).toInt())
+        panelParams.width = min(dp(320), (s.x * 0.92f).toInt())
         panelParams.height = min(dp(480), s.y - dp(16))
         if (!panelPlaced) {
-            panelParams.x = (s.x - panelParams.width) / 2
-            panelParams.y = (s.y - panelParams.height) / 2
+            panelParams.x = savedPosition("panelX", s.x) ?: ((s.x - panelParams.width) / 2)
+            panelParams.y = savedPosition("panelY", s.y) ?: ((s.y - panelParams.height) / 2)
             panelPlaced = true
         }
         clampToScreen(panel, panelParams)
+    }
+
+    /** Window positions are remembered as fractions of the screen, so they survive rotation. */
+    private fun savedPosition(key: String, extent: Int): Int? {
+        val f = prefs.getFloat(key, -1f)
+        return if (f < 0f) null else (f * extent).toInt()
+    }
+
+    private fun savePosition(name: String, p: WindowManager.LayoutParams) {
+        val s = wm.screenSize()
+        prefs.edit()
+            .putFloat("${name}X", p.x.toFloat() / max(1, s.x))
+            .putFloat("${name}Y", p.y.toFloat() / max(1, s.y))
+            .apply()
     }
 
     private fun clampToScreen(view: View, p: WindowManager.LayoutParams) {
@@ -400,7 +412,7 @@ class OverlayService : Service() {
             null
         }
         captureActive = capturer != null
-        if (capturer != null && scanner == null) scanner = TextScanner()
+        capturer?.setSparse(scanIntervalMs >= 2000)
         pushCaptureState()
     }
 
@@ -421,9 +433,9 @@ class OverlayService : Service() {
     }
 
     /**
-     * Grab the latest frame, OCR it, and hand the text to the page.
-     * [hidePanel]: briefly hide the open panel so the game behind it can be read (manual scans).
-     * Automatic scans don't hide it; instead the page ignores text under our own windows.
+     * Send the current screen (a small JPEG) to the page, which recognises the heroes in it.
+     * [hidePanel]: briefly hide the open panel so the screen behind it is visible (manual reads
+     * and snapshots). Automatic reads don't hide it; the page skips slots under our windows instead.
      */
     private fun scan(hidePanel: Boolean, snapshot: Boolean) {
         val cap = capturer
@@ -431,40 +443,33 @@ class OverlayService : Service() {
             pushCaptureState()
             return
         }
-        if (scanBusy) return
+        val now = SystemClock.uptimeMillis()
+        if (scanBusy && now - scanStartedAt < 4000) return // (a stuck read is abandoned after 4 s)
         scanBusy = true
+        scanStartedAt = now
         val hide = hidePanel && panelOpen
         if (hide) panel.visibility = View.INVISIBLE
         main.postDelayed({
-            cap.grab { bitmap ->
+            cap.grab { frame ->
                 if (hide && panelOpen) panel.visibility = View.VISIBLE
-                if (bitmap == null) {
-                    scanBusy = false
-                    if (hidePanel || snapshot) js("JOS.onScan({error: 'No screen frame yet, try again'})")
+                scanBusy = false
+                if (frame == null) {
+                    if (hidePanel || snapshot) js("JOS.onFrame({error: 'No screen image yet, try again'})")
                     return@grab
                 }
-                val excluded = if (hide) JSONArray() else excludedRects()
-                val ocr = scanner ?: TextScanner().also { scanner = it }
-                ocr.scan(bitmap) { result ->
-                    scanBusy = false
-                    val payload = result ?: JSONObject().put("error", "Text recognition failed")
-                    payload.put("excl", excluded)
-                    if (snapshot) {
-                        payload.put("img", jpegDataUrl(bitmap))
-                        js("JOS.onSnapshot($payload)")
-                    } else {
-                        js("JOS.onScan($payload)")
-                    }
-                    bitmap.recycle()
-                }
+                val excluded = if (hide) "[]" else excludedRects().toString()
+                js(
+                    "JOS.onFrame({img:'data:image/jpeg;base64,${frame.base64Jpeg}'," +
+                        "w:${frame.width},h:${frame.height},snap:$snapshot,excl:$excluded})",
+                )
             }
-        }, if (hide) 350L else 0L)
+        }, if (hide) 300L else 0L)
     }
 
-    /** Our own bubble/panel, as screen fractions, so their text is never read as the draft. */
+    /** Our own bubble/panel, as screen fractions, so slots under them are skipped. */
     private fun excludedRects(): JSONArray {
         val s = wm.screenSize()
-        val pad = dp(8)
+        val pad = dp(4)
         val out = JSONArray()
         for (v in listOf<View>(bubble, panel)) {
             if (!overlayAdded || v.visibility != View.VISIBLE || v.width == 0) continue
@@ -479,19 +484,6 @@ class OverlayService : Service() {
             )
         }
         return out
-    }
-
-    private fun jpegDataUrl(source: Bitmap): String {
-        val scale = min(1f, 960f / source.width)
-        val small = if (scale < 1f) {
-            Bitmap.createScaledBitmap(source, (source.width * scale).toInt(), (source.height * scale).toInt(), true)
-        } else {
-            source
-        }
-        val out = ByteArrayOutputStream()
-        small.compress(Bitmap.CompressFormat.JPEG, 70, out)
-        if (small !== source) small.recycle()
-        return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     // ------------------------------------------------------------------ page bridge
@@ -516,7 +508,9 @@ class OverlayService : Service() {
         fun setAutoScan(on: Boolean, intervalMs: Int) {
             main.post {
                 autoScan = on
-                scanIntervalMs = intervalMs.coerceIn(500, 60_000).toLong()
+                scanIntervalMs = intervalMs.coerceIn(300, 60_000).toLong()
+                // Slow reads (no draft on screen): pause mirroring in between to save battery.
+                capturer?.setSparse(!on || scanIntervalMs >= 2000)
                 main.removeCallbacks(autoScanTick)
                 main.postDelayed(autoScanTick, if (on) 300L else scanIntervalMs)
             }
@@ -562,6 +556,7 @@ class OverlayService : Service() {
     private inner class DragTouch(
         private val params: WindowManager.LayoutParams,
         private val window: View,
+        private val name: String,
         private val onTap: (() -> Unit)?,
     ) : View.OnTouchListener {
         private val slop = ViewConfiguration.get(ui).scaledTouchSlop
@@ -592,7 +587,7 @@ class OverlayService : Service() {
                         wm.updateViewLayout(window, params)
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!dragging) onTap?.invoke()
+                MotionEvent.ACTION_UP -> if (dragging) savePosition(name, params) else onTap?.invoke()
             }
             return true
         }

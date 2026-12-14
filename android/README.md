@@ -17,35 +17,40 @@ matchup database, without leaving the game.
 - Tap **▶ Game overlay** (bottom-right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
-  3. **Screen capture**: pick **Entire screen**. This lets it read the draft. Choose **Manual only** if you'd rather tap heroes in yourself.
-- Mobile Legends opens with a round **JG** bubble on the side.
+  3. **Screen capture**: pick **Entire screen**. This lets it see the draft. Choose **Manual only** if you'd rather tap heroes in yourself.
+- Mobile Legends opens with a round **JG** bubble under the draft timer. Drag it anywhere; it remembers where.
 
 ## During a draft
 
-- The pill next to the bubble always shows your current top pick and score, e.g. `Lancelot 18 · Aamon 15`.
+Mobile Legends shows picks and bans only as **pictures** (no hero names), so the overlay recognises the
+pictures themselves: every ban icon and pick portrait sits at a fixed spot on the draft screen.
+
+- **Teach it once.** The first time a hero shows up, its tile in the panel shows the in-game picture with a
+  yellow **?** ("Tap to name"). Tap it and pick the hero. From then on that hero is recognised instantly,
+  in any slot, on either team. A new skin looks different, so it may ask once more.
+- The pill next to the bubble always shows your top picks, e.g. `Lancelot 18 · Aamon 15`, plus how many enemy
+  picks still need naming.
 - Tap the bubble for the full panel:
-  - **Enemy picks / Bans / Ally picks**: filled in automatically as the game shows them ("scanned"), or tap **+ Add**.
-    Tap any hero to remove a wrong read (it won't be re-added this draft).
-  - **Recommended pick**: your best available jungler vs the enemy lineup, scored exactly like the Draft Lab
+  - **Pick this jungler**: your best available jungler vs the enemy lineup, scored exactly like the Draft Lab
     (S=10 … D=1 per enemy, unranked = B). Banned or already-picked junglers are skipped. Tap it for your matchup notes.
-  - **New draft** clears everything (it also clears itself when a new draft starts after a few minutes of nothing).
-- **—** collapses back to the bubble, **✕** stops the overlay. Drag the bubble or the panel's top bar to move them.
+  - **Enemy picks / Bans / Your team**: what's on screen right now. Tap any tile to correct it. **+ Add** adds a
+    hero by hand (e.g. without screen capture).
+- It reads the screen about every 0.7 s while the draft is showing and only every 2 s otherwise, with screen
+  mirroring paused in between, so it stays light during the match. Nothing is read from chat.
+- **—** collapses back to the bubble, **✕** stops the overlay.
 
-## If picks aren't detected: calibrate once
+## If tiles show the wrong part of the screen
 
-The overlay finds heroes by reading their **names** on screen with on-device text recognition, then uses
-*zones* to decide what is an enemy pick (right side by default), an ally pick (left) or a ban (top strip).
+The slot positions are set for 20:9 phones. On other screens: in a draft, open the panel → **⚙** →
+**Snapshot the screen**, pick a group (Enemy picks, Your bans, Enemy bans, Your team) and move its box with the
+sliders until the small boxes sit on the icons/portraits. **Learned hero pictures** lets you remove a hero's
+pictures if it keeps being recognised wrong.
 
-1. In a draft, open the panel → **⚙** → **Snapshot the screen**.
-2. You'll see the screenshot with the zones drawn on it and green boxes on every hero name it read.
-3. Move the **Enemy / Ban / Ally** zones with the sliders until they cover those areas. Settings are saved.
-
-If the game shows some things only as pictures (for example, ban icons without names), those can't be read
-as text: add them with **+ Add**. The "All text read" list under the snapshot shows exactly what the app sees.
+Learned pictures and slot positions are included in **Data Hub → Export Full Data**.
 
 ## Privacy
 
-Screen reading happens entirely on the phone (ML Kit, bundled model). No screenshots or data are uploaded.
+Screen reading happens entirely on the phone. No screenshots or data are uploaded.
 Android shows a screen-recording indicator while it's on.
 
 ## Build it yourself

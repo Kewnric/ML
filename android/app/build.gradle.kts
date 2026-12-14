@@ -18,10 +18,6 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
-        ndk {
-            // Phones only: keeps the ML Kit native libraries small.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     // A fixed key so new builds install as updates and keep your matchup data.
@@ -66,6 +62,4 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
-    // On-device text recognition with the model bundled in the APK (no Play Services download, works offline).
-    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

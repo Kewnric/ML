@@ -174,9 +174,11 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this)
             .setTitle("Read the draft automatically?")
             .setMessage(
-                "JunglerOS can read the pick/ban screen to fill in enemy picks and bans for you. " +
+                "JunglerOS can watch the pick/ban screen and fill in enemy picks and bans for you. " +
                     "Android will ask to let it see your screen; choose “Entire screen”. " +
-                    "Everything is read on this phone and nothing is uploaded.\n\n" +
+                    "Everything stays on this phone and nothing is uploaded.\n\n" +
+                    "The first time a hero shows up, tap its “?” tile in the overlay and pick the hero; " +
+                    "after that it's recognised automatically.\n\n" +
                     "Choose “Manual only” to tap heroes in yourself instead.",
             )
             .setPositiveButton("Continue") { _, _ -> screenCaptureLauncher.launch(ScreenCapturer.consentIntent(this)) }
