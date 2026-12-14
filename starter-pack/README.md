@@ -7,6 +7,8 @@ and a tip.
 
 ## Loading it
 
+- It loads by itself the first time the app (or the Android overlay) opens with no matchups at
+  all. That happens once: if you clear your database later, it stays cleared.
 - **Data Hub → Load Starter Pack** (app or web). It only fills matchups you haven't ranked.
   Your own tiers, notes and comments are never touched.
 - Entries it adds carry `"sp": 1`. Moving one to another tier or editing its note or comment

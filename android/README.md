@@ -14,8 +14,10 @@ matchup database, without leaving the game.
 
 - Bring your data over: on the web version open **Data Hub → Export Full Data**, then in the app use
   **Data Hub → Restore Database** and pick that file. (Or rank matchups directly in the app's **Database** tab.)
-- No matchups yet, or only some? **Data Hub → Load Starter Pack** fills every matchup you haven't ranked with
-  research-based tiers for all 45 junglers (see `starter-pack/README.md`). Your own rankings are kept.
+- On a fresh install with no matchups, the starter pack loads by itself the first time the app or the overlay
+  opens: research-based tiers for all 45 junglers (see `starter-pack/README.md`).
+- Only some matchups ranked? **Data Hub → Load Starter Pack** fills every matchup you haven't ranked. Your own
+  rankings are kept.
 - Tap **▶ Game overlay** (bottom-right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
@@ -52,8 +54,12 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
   mirroring paused in between, so it stays light during the match. Nothing is read from chat.
 - **—** collapses back to the bubble, **✕** stops the overlay.
 
-If the panel says **No matchups in the app yet**, open the app and use **Data Hub → Load Starter Pack**, or
+The starter pack loads by itself when there are no matchups at all. If the panel still says **No matchups in the
+app yet** (you cleared your database after that), open the app and use **Data Hub → Load Starter Pack**, or
 **Data Hub → Restore Database** with the backup you exported from the web version (or rank matchups in **Database**).
+
+Empty slots are read as empty, not as heroes: the red "choosing" silhouette of an enemy who hasn't hovered a hero
+yet, and the "?" circle of a player who couldn't or didn't ban. They aren't counted in "to name".
 
 ## If tiles show the wrong part of the screen
 

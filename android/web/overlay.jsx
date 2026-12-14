@@ -142,9 +142,10 @@ const recommend = (draft, data, profiles = null) => {
     return { rows, blind, unavailable, enemies, team, objectives: objectiveRanking(rows, enemies, profiles) };
 };
 
-const badgeText = (recs, draft, unknownEnemies, hasData) => {
+const badgeText = (recs, draft, unknownEnemies, hasData, loading) => {
     const any = ZONES.some((z) => draft[z].length) || unknownEnemies > 0;
     if (!any) return '';
+    if (!hasData && loading) return unknownEnemies ? `${unknownEnemies} to name` : '';
     if (!hasData) return unknownEnemies ? `${unknownEnemies} to name · no matchups yet` : 'No matchups yet';
     if (!recs.rows.length) return '';
     const [a, b] = recs.rows;
@@ -288,7 +289,7 @@ function ObjectiveBlock({ obj, images, onDetail }) {
 }
 
 // ------------------------------------------------------------------ main view
-function MainView({ draft, recs, data, images, hasData, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
+function MainView({ draft, recs, data, images, hasData, loading, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
     const top = recs.rows[0];
     const alts = recs.rows.slice(1, 6);
     const g = (name) => slots.filter((s) => s.group === name);
@@ -296,7 +297,9 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
     const header = !recs.blind ? 'Pick this jungler' : unknownEnemies > 0 ? 'For now · name the enemies for a counter' : 'Best blind pick';
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
-            {!hasData ? (
+            {!hasData && loading ? (
+                <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2 text-[11px] font-bold text-cyan-200">Loading the starter pack…</div>
+            ) : !hasData ? (
                 <div className="rounded-xl border border-yellow-400/40 bg-yellow-400/10 p-2">
                     <div className="text-[12px] font-black text-yellow-200 leading-tight">No matchups in the app yet</div>
                     <div className="text-[10px] text-yellow-100/80 leading-snug mt-0.5">
@@ -776,10 +779,19 @@ function OverlayApp() {
     const unknownEnemies = slots.filter((s) => s.group === 'pickE' && s.label === V.UNKNOWN && !s.covered).length;
     const recs = useMemo(() => recommend(draft, data, profiles), [draft, data, profiles]);
     useEffect(() => { loadHeroProfiles().then(setProfiles); }, []);
-    const hasData = Object.keys(data.matchupData).length > 0;
+    // A fresh install has no matchups: load the bundled starter pack instead of asking the
+    // player to open the app first.
+    const [autoLoading, setAutoLoading] = useState(() => !hasMatchups(data.matchupData));
+    const tryAutoLoad = () => {
+        if (hasMatchups(loadData().matchupData)) { setAutoLoading(false); return; }
+        setAutoLoading(true);
+        autoLoadStarterPack().then(() => { setData(loadData()); setAutoLoading(false); });
+    };
+    useEffect(tryAutoLoad, []);
+    const hasData = hasMatchups(data.matchupData);
 
     useEffect(() => { localStorage.setItem(KEYS.settings, JSON.stringify(settings)); }, [settings]);
-    useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies, hasData)); }, [recs, draft, unknownEnemies, hasData]);
+    useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies, hasData, autoLoading)); }, [recs, draft, unknownEnemies, hasData, autoLoading]);
     useEffect(() => {
         native('setAutoScan', !!(settings.autoScan && capture.available), active ? ACTIVE_MS : IDLE_MS);
     }, [settings.autoScan, capture.available, active]);
@@ -795,7 +807,7 @@ function OverlayApp() {
     };
 
     useBus('capture', (c) => setCapture(c || { available: false }));
-    useBus('shown', () => setData(loadData()));
+    useBus('shown', () => { setData(loadData()); tryAutoLoad(); });
     useEffect(() => {
         const onStorage = () => setData(loadData());
         window.addEventListener('storage', onStorage);
@@ -916,6 +928,7 @@ function OverlayApp() {
                         data={data}
                         images={images}
                         hasData={hasData}
+                        loading={autoLoading}
                         slots={slots}
                         capture={capture}
                         scan={scan}

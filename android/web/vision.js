@@ -45,6 +45,10 @@
     const LANDMARK_TOLERANCE = 45;
 
     const GRID = { ban: [12, 12], pickE: [12, 14], pickA: [12, 14] };
+    // A slot whose picture has two nearly flat colour channels is a placeholder, not a hero:
+    // the red "choosing" silhouette, the red or blue "?" of a player who couldn't ban, dark empty rows.
+    // Measured on real draft screens: placeholders 3-11, hero pictures and rank badges 30 or more.
+    const FLAT_EMPTY = 16;
     // Same picture scores ~0.93-1.0, different heroes stay below ~0.75.
     const THRESHOLD = {
         ban: { sim: 0.8, margin: 0.06 },
@@ -163,6 +167,7 @@
         for (let t = 0; t < vals.length; t++) mean[t % 3] += vals[t] / k;
         for (let t = 0; t < vals.length; t++) sd[t % 3] += (vals[t] - mean[t % 3]) ** 2 / k;
         for (let c = 0; c < 3; c++) sd[c] = Math.sqrt(sd[c]);
+        const flat2 = sd.slice().sort((a, b) => a - b)[1]; // the second flattest channel
         const f = new Float32Array(vals.length);
         let norm = 0;
         for (let t = 0; t < vals.length; t++) {
@@ -172,7 +177,7 @@
         }
         norm = Math.sqrt(norm) || 1;
         for (let t = 0; t < f.length; t++) f[t] /= norm;
-        return { f, spread: (sd[0] + sd[1] + sd[2]) / 3 };
+        return { f, spread: (sd[0] + sd[1] + sd[2]) / 3, flat2 };
     }
 
     const dot = (a, b) => {
@@ -386,7 +391,11 @@
             slot.seenAt = now;
             slot.feat = f;
             slot.selecting = selecting;
-            if (slot.stableF && dot(slot.stableF, f) >= SAME_PICTURE) {
+            // "Empty" is checked again on every read and never kept just because the picture looks
+            // the same: a row can read as empty for a moment (its background lights up a beat after
+            // the pick), and the hero picture must then take over.
+            const keepEmpty = slot.label !== EMPTY || rec === EMPTY;
+            if (slot.stableF && dot(slot.stableF, f) >= SAME_PICTURE && keepEmpty) {
                 slot.pendF = null;
                 slot.pendN = 0;
                 if (rec !== UNKNOWN && rec !== slot.label) {
@@ -442,7 +451,8 @@
             // Swapped in from a teammate's slot?
             for (const o of (continuous ? Object.values(slots) : [])) {
                 if (o === slot || o.group !== slot.group) continue;
-                const seen = [prev[o.id], o.prevStable].filter((p) => p && p.f);
+                // Only a named hero moves between rows; an empty picture never does.
+                const seen = [prev[o.id], o.prevStable].filter((p) => p && p.f && p.label !== EMPTY);
                 const hit = seen.find((p) => dot(p.f, f) >= SAME_PICTURE);
                 if (hit) {
                     setLabel(slot, hit.label || UNKNOWN, hit.skin);
@@ -510,7 +520,7 @@
                     slot.rect = r;
                     slot.covered = excl.some((e) => overlaps(e, [r.x / W, r.y / H, (r.x + r.w) / W, (r.y + r.h) / H]));
                     if (slot.covered) continue;
-                    const { f, spread } = feature(px, W, H, r, slot.kind);
+                    const { f, spread, flat2 } = feature(px, W, H, r, slot.kind);
                     let emptyRow = false;
                     if (slot.kind !== 'ban') {
                         let glow = false;
@@ -524,8 +534,8 @@
                         });
                         glows[slot.id] = { glow, known };
                     }
-                    // A flat, featureless crop can't be a hero picture.
-                    const res = spread < 3 || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
+                    // A flat, featureless or single-colour crop can't be a hero picture.
+                    const res = spread < 3 || flat2 < FLAT_EMPTY || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
                     const t = THRESHOLD[slot.kind];
                     if (res.label && res.sim >= t.sim && res.margin >= t.margin) strong++;
                     results.push({ slot, f, res });

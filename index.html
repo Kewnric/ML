@@ -149,6 +149,40 @@
         const HERO_PROFILES_URL = 'starter-pack/hero-profiles.json';
         const loadHeroProfiles = () => fetch(HERO_PROFILES_URL, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
+        // A fresh install has no matchups, so the overlay could rank nothing until the starter
+        // pack was loaded by hand. Load it once by itself instead. After that (or when matchups
+        // already exist) it never runs again, so clearing your database later sticks.
+        const STARTER_AUTO_KEY = 'jos_starter_auto_v1';
+        const hasMatchups = (data) => Object.values(data || {}).some(m => m && Object.keys(m).length > 0);
+        const autoLoadStarterPack = async () => {
+            try {
+                if (localStorage.getItem(STARTER_AUTO_KEY)) return null;
+                if (hasMatchups(JSON.parse(localStorage.getItem('moba_matchup_data_v1') || '{}'))) {
+                    localStorage.setItem(STARTER_AUTO_KEY, '1');
+                    return null;
+                }
+                const res = await fetch('starter-pack/jungleros-starter-pack.json', { cache: 'no-cache' });
+                if (!res.ok) return null;
+                const pack = await res.json();
+                // The other page may have loaded it while this one was fetching.
+                if (localStorage.getItem(STARTER_AUTO_KEY)) return null;
+                const next = {};
+                Object.entries(pack.matchupData || {}).forEach(([j, list]) => {
+                    next[j] = {};
+                    Object.entries(list).forEach(([enemy, entry]) => { next[j][enemy] = { ...entry, sp: 1 }; });
+                });
+                try {
+                    localStorage.setItem('moba_matchup_data_v1', JSON.stringify(next));
+                } catch (e) {
+                    // Storage full: keep the tiers and quick notes, drop the long comments.
+                    Object.values(next).forEach(m => Object.values(m).forEach(x => { delete x.comment; }));
+                    localStorage.setItem('moba_matchup_data_v1', JSON.stringify(next));
+                }
+                localStorage.setItem(STARTER_AUTO_KEY, '1');
+                return next;
+            } catch (e) { return null; }
+        };
+
         // What your teammates' picks lack. Needs at least 2 known teammates.
         const teamNeeds = (allyNames, profiles) => {
             if (!profiles) return null;
@@ -345,6 +379,7 @@
             useEffect(() => {
                 const savedData = localStorage.getItem('moba_matchup_data_v1');
                 if (savedData) setMatchupData(JSON.parse(savedData));
+                autoLoadStarterPack().then(d => { if (d) setMatchupData(d); });
                 const savedList = localStorage.getItem('moba_jungler_list_v1');
                 const list = withAddedJunglers(savedList ? JSON.parse(savedList) : null);
                 if (list) setJunglerList(list);
