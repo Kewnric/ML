@@ -256,7 +256,7 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                 <div className="rounded-xl border border-yellow-400/40 bg-yellow-400/10 p-2">
                     <div className="text-[12px] font-black text-yellow-200 leading-tight">No matchups in the app yet</div>
                     <div className="text-[10px] text-yellow-100/80 leading-snug mt-0.5">
-                        Picks are ranked from your matchup list. Open the app and restore your backup (<b>Data Hub → Restore Database</b>) or rank matchups in <b>Database</b>.
+                        Picks are ranked from your matchup list. Open the app and tap <b>Data Hub → Load Starter Pack</b>, restore your backup, or rank matchups in <b>Database</b>.
                     </div>
                     <button onClick={() => native('openApp')} className="mt-1.5 w-full py-1 rounded-md bg-yellow-500/80 text-slate-900 text-[10px] font-bold uppercase">Open the app</button>
                 </div>

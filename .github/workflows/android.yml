@@ -11,6 +11,7 @@ on:
   push:
     paths:
       - index.html
+      - starter-pack/**
       - android/**
       - .github/workflows/android.yml
   workflow_dispatch:

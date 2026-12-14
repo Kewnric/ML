@@ -373,7 +373,7 @@
                 const hero = JSON.parse(heroData);
                 const d = { ...matchupData };
                 if (!d[editorJungler]) d[editorJungler] = {};
-                d[editorJungler][hero.name] = { ...(d[editorJungler][hero.name] || {}), tier };
+                d[editorJungler][hero.name] = { ...(d[editorJungler][hero.name] || {}), tier, sp: undefined };
                 saveToStorage(d);
                 handleDragEnd();
             };
@@ -400,6 +400,56 @@
                 document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url);
             };
 
+            // --- STARTER PACK ---
+            // Research-based tiers for every jungler (starter-pack/README.md explains how they are made).
+            // Loading it only fills matchups you haven't ranked. Entries it adds carry sp:1; any edit
+            // you make drops that mark, so loading a newer pack refreshes only the untouched ones.
+            const STARTER_PACK_URL = 'starter-pack/jungleros-starter-pack.json';
+            const [starterBusy, setStarterBusy] = useState(false);
+            const mergeStarterPack = (pack) => {
+                const next = {};
+                Object.entries(matchupData).forEach(([j, m]) => { next[j] = { ...m }; });
+                let added = 0, refreshed = 0, kept = 0;
+                Object.entries(pack.matchupData || {}).forEach(([j, list]) => {
+                    if (!next[j]) next[j] = {};
+                    Object.entries(list).forEach(([enemy, entry]) => {
+                        const cur = next[j][enemy];
+                        if (!cur) { next[j][enemy] = { ...entry, sp: 1 }; added++; }
+                        else if (cur.sp) { next[j][enemy] = { ...entry, sp: 1 }; refreshed++; }
+                        else kept++;
+                    });
+                });
+                let note = '';
+                try {
+                    localStorage.setItem('moba_matchup_data_v1', JSON.stringify(next));
+                } catch {
+                    // Storage full: keep the tiers and quick notes, drop the long comments.
+                    Object.values(next).forEach(m => Object.values(m).forEach(x => { if (x.sp) delete x.comment; }));
+                    try {
+                        localStorage.setItem('moba_matchup_data_v1', JSON.stringify(next));
+                        note = '\n\nStorage is nearly full, so the long comments were left out.';
+                    } catch {
+                        alert('Not enough storage to load the starter pack. Remove some custom images and try again.');
+                        return;
+                    }
+                }
+                setMatchupData(next);
+                if (!junglerList.length && pack.junglerList) saveJunglerList(pack.junglerList);
+                alert(`Starter pack loaded.\n\n${added} matchups added${refreshed ? `, ${refreshed} refreshed` : ''}.\n${kept} of your own rankings kept as they were.${note}`);
+            };
+            const loadStarterPack = async () => {
+                setStarterBusy(true);
+                try {
+                    const res = await fetch(STARTER_PACK_URL, { cache: 'no-cache' });
+                    if (!res.ok) throw new Error(res.status);
+                    mergeStarterPack(await res.json());
+                } catch {
+                    alert("Couldn't open the starter pack. If you opened index.html straight from a file, use Restore Database and pick starter-pack/jungleros-starter-pack.json instead.");
+                } finally {
+                    setStarterBusy(false);
+                }
+            };
+
             const handleImport = (e) => {
                 const file = e.target.files[0];
                 if (!file) return;
@@ -408,6 +458,7 @@
                     try { 
                         const imported = JSON.parse(ev.target.result);
                         if (!imported.matchupData && !imported.junglerList) throw new Error("Invalid file");
+                        if (imported.starterPack) { mergeStarterPack(imported); return; }
                         if (imported.junglerList) saveJunglerList(imported.junglerList);
                         if (imported.matchupData) saveToStorage(imported.matchupData);
                         if (imported.customImages) saveCustomImages(imported.customImages);
@@ -636,6 +687,14 @@
                                             <p className="text-xs text-gray-500 mb-6">Load a previously saved JSON file. Warning: Overwrites current data.</p>
                                             <label className="w-full py-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm shadow-lg transition-all cursor-pointer flex items-center justify-center"><span>Select File</span><input type="file" accept=".json" className="hidden" onChange={handleImport} ref={fileInputRef} /></label>
                                         </div>
+                                        <div className="md:col-span-2 bg-slate-800/50 p-6 rounded-xl border border-emerald-500/20 flex flex-col md:flex-row items-center gap-5 text-left hover:bg-slate-800 transition-all">
+                                            <div className="text-emerald-400 shrink-0"><Icons.Database size={40}/></div>
+                                            <div className="flex-1">
+                                                <h3 className="text-lg font-bold text-white mb-1">Starter Pack</h3>
+                                                <p className="text-xs text-gray-400">Research-based S–D tiers for all 35 junglers against every hero, with a quick note and the reason for each (dash stoppers, lockdown, anti-heal, burst, kiting and more). It only fills matchups you haven't ranked; your own tiers stay as they are.</p>
+                                            </div>
+                                            <button onClick={loadStarterPack} disabled={starterBusy} className="w-full md:w-auto px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-sm shadow-lg transition-all whitespace-nowrap">{starterBusy ? 'Loading…' : 'Load Starter Pack'}</button>
+                                        </div>
                                     </div>
                                     <div className="mt-8 pt-6 border-t border-white/10 flex justify-between items-center text-xs text-gray-500 w-full">
                                         <div className="flex gap-4">
@@ -656,7 +715,7 @@
                             <div className="bg-slate-900 border border-white/10 p-6 rounded-2xl w-96 shadow-2xl">
                                 <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Icons.MessageSquare className="text-cyan-400" /> <span>vs <span className="text-cyan-400">{editingCommentHero}</span></span></h3>
                                 <textarea className="w-full h-32 bg-slate-800 border border-white/10 rounded p-3 text-sm text-white focus:outline-none focus:border-cyan-500 mb-4 resize-none" placeholder="Enter deep tactical analysis..." value={commentText} onChange={(e) => setCommentText(e.target.value)} />
-                                <div className="flex justify-end gap-2"><button onClick={() => setEditingCommentHero(null)} className="px-4 py-2 rounded text-sm text-gray-400 hover:text-white">Cancel</button><button onClick={() => {const d = {...matchupData}; if(!d[editorJungler]) d[editorJungler]={}; d[editorJungler][editingCommentHero] = { ...(d[editorJungler][editingCommentHero] || {tier:'B'}), comment: commentText }; saveToStorage(d); setEditingCommentHero(null); setCommentText('');}} className="px-4 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-bold shadow-lg">Save Tactics</button></div>
+                                <div className="flex justify-end gap-2"><button onClick={() => setEditingCommentHero(null)} className="px-4 py-2 rounded text-sm text-gray-400 hover:text-white">Cancel</button><button onClick={() => {const d = {...matchupData}; if(!d[editorJungler]) d[editorJungler]={}; d[editorJungler][editingCommentHero] = { ...(d[editorJungler][editingCommentHero] || {tier:'B'}), comment: commentText, sp: undefined }; saveToStorage(d); setEditingCommentHero(null); setCommentText('');}} className="px-4 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-bold shadow-lg">Save Tactics</button></div>
                             </div>
                         </div>
                     )}
@@ -667,7 +726,7 @@
                             <div className="bg-slate-900 border border-yellow-500/30 p-4 rounded-2xl w-80 shadow-2xl">
                                 <h3 className="text-sm font-bold text-yellow-400 mb-3 flex items-center gap-2"><Icons.Pencil size={14} /> Quick Tip: {editingQuickNoteHero}</h3>
                                 <input type="text" maxLength="30" className="w-full bg-slate-800 border border-white/10 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-500 mb-4" placeholder="Ex: Ult cancels S2 (Max 30 chars)" value={quickNoteText} onChange={(e) => setQuickNoteText(e.target.value)} />
-                                <div className="flex justify-end gap-2"><button onClick={() => setEditingQuickNoteHero(null)} className="px-3 py-1 rounded text-xs text-gray-400 hover:text-white">Cancel</button><button onClick={() => {const d = {...matchupData}; if(!d[editorJungler]) d[editorJungler]={}; d[editorJungler][editingQuickNoteHero] = { ...(d[editorJungler][editingQuickNoteHero] || {tier:'B'}), quickNote: quickNoteText }; saveToStorage(d); setEditingQuickNoteHero(null); setQuickNoteText('');}} className="px-3 py-1 rounded bg-yellow-600 hover:bg-yellow-500 text-black text-xs font-bold shadow-lg">Save Tip</button></div>
+                                <div className="flex justify-end gap-2"><button onClick={() => setEditingQuickNoteHero(null)} className="px-3 py-1 rounded text-xs text-gray-400 hover:text-white">Cancel</button><button onClick={() => {const d = {...matchupData}; if(!d[editorJungler]) d[editorJungler]={}; d[editorJungler][editingQuickNoteHero] = { ...(d[editorJungler][editingQuickNoteHero] || {tier:'B'}), quickNote: quickNoteText, sp: undefined }; saveToStorage(d); setEditingQuickNoteHero(null); setQuickNoteText('');}} className="px-3 py-1 rounded bg-yellow-600 hover:bg-yellow-500 text-black text-xs font-bold shadow-lg">Save Tip</button></div>
                             </div>
                         </div>
                     )}

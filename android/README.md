@@ -14,6 +14,8 @@ matchup database, without leaving the game.
 
 - Bring your data over: on the web version open **Data Hub → Export Full Data**, then in the app use
   **Data Hub → Restore Database** and pick that file. (Or rank matchups directly in the app's **Database** tab.)
+- No matchups yet, or only some? **Data Hub → Load Starter Pack** fills every matchup you haven't ranked with
+  research-based tiers for all 35 junglers (see `starter-pack/README.md`). Your own rankings are kept.
 - Tap **▶ Game overlay** (bottom-right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
@@ -46,8 +48,8 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
   mirroring paused in between, so it stays light during the match. Nothing is read from chat.
 - **—** collapses back to the bubble, **✕** stops the overlay.
 
-If the panel says **No matchups in the app yet**, open the app and use **Data Hub → Restore Database** with
-the backup you exported from the web version (or rank matchups in **Database**).
+If the panel says **No matchups in the app yet**, open the app and use **Data Hub → Load Starter Pack**, or
+**Data Hub → Restore Database** with the backup you exported from the web version (or rank matchups in **Database**).
 
 ## If tiles show the wrong part of the screen
 

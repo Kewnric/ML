@@ -80,6 +80,9 @@ write('shared.js', sharedJs);
 write('overlay.js', overlayJs);
 write('android-shim.js', fs.readFileSync(path.join(here, 'android-shim.js'), 'utf8'));
 write('vision.js', fs.readFileSync(path.join(here, 'vision.js'), 'utf8'));
+// Starter pack: research-based matchup tiers the Data Hub can load (starter-pack/build.py makes it).
+fs.mkdirSync(path.join(outDir, 'starter-pack'), { recursive: true });
+fs.copyFileSync(path.join(repoRoot, 'starter-pack', 'jungleros-starter-pack.json'), path.join(outDir, 'starter-pack', 'jungleros-starter-pack.json'));
 // Build stamp, shown in the overlay's settings (CI sets GITHUB_RUN_NUMBER / GITHUB_SHA).
 const buildInfo = {
   version: Number(process.env.GITHUB_RUN_NUMBER) || 0,
@@ -113,6 +116,6 @@ execFileSync(twBin, ['-c', path.join(here, 'tailwind.config.cjs'), '-i', path.jo
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 
-const files = fs.readdirSync(outDir);
+const files = fs.readdirSync(outDir, { recursive: true }).filter((f) => fs.statSync(path.join(outDir, f)).isFile());
 const kb = files.reduce((n, f) => n + fs.statSync(path.join(outDir, f)).size, 0) / 1024;
 console.log(`[build-web] wrote ${files.length} files (${kb.toFixed(0)} KB) to ${path.relative(process.cwd(), outDir) || outDir}`);
