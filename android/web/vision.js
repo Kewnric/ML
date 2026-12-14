@@ -7,6 +7,10 @@
  * ("this one is Ling"). Taught pictures are kept in localStorage, so every hero only has
  * to be named once per look (skin).
  *
+ * Skins: once a pick is locked in, a new picture in the same slot (the player changed skin
+ * before the game) keeps the hero's name, and enemy pictures are learned for that hero
+ * automatically, so the next time that skin shows up it's recognised straight away.
+ *
  * Plain JS (no JSX) so it can be tested on its own. Exposes window.JOSVision.
  */
 (function () {
@@ -48,6 +52,26 @@
         pickA: { sim: 0.82, margin: 0.06 },
     };
     const MAX_REFS_PER_KIND = 400;
+    // Two crops of the same slot count as the same picture at or above this similarity
+    // (the "picking" glow alone drops it to ~0.93; another skin or hero is far lower).
+    const SAME_PICTURE = 0.9;
+
+    // A slot that is still picking glows: red beside enemy portraits, light blue on your side.
+    // Until the glow goes, its picture is only a preview of what the player is looking at.
+    // Strips are offsets (fractions of the screen width) from the pick column's edge.
+    const GLOW = {
+        pickE: [{ from: 'x1', dx0: 0.0055, dx1: 0.0455, test: (c) => c[0] >= 90 && c[0] - c[1] >= 45 }],
+        pickA: [
+            // This strip is also darker while the player hasn't picked yet: that row is empty.
+            { from: 'x0', dx0: -0.0699, dx1: -0.0499, test: (c) => c[1] >= 65 && c[2] >= 95, empty: (c) => c[0] <= 13 && c[2] <= 74 },
+            { from: 'x1', dx0: 0.0074, dx1: 0.0324, test: (c) => c[1] >= 72 && c[2] >= 108 },
+        ],
+    };
+    // Only carry a name over to a new picture if the slot was in view just before (not a new game).
+    const KEEP_NAME_GAP_MS = 90000;
+    const GLOW_HOLD_FRAMES = 3; // the glow pulses: count a slot as picking for a few reads after it was seen
+    // Learn new skins on their own for these groups (the enemy picks are what the advice needs).
+    const AUTO_LEARN = { pickE: true, pickA: false };
 
     // Circle inside the ban icon, minus the bottom corners where the "banned" mark sits
     // (bottom-right on your side, bottom-left on the enemy side).
@@ -80,6 +104,20 @@
         // Skip the player-name strip at the bottom of each row (and the badges at the top on your side).
         const [a, b] = g.kind === 'pickA' ? [0.1, 0.77] : [0.04, 0.77];
         return { x: box.x0 * W, y: (top + ch * a) * H, w: Math.max(4, (box.x1 - box.x0) * W), h: Math.max(4, ch * (b - a) * H) };
+    }
+
+    /** Strips beside a pick row where the "picking" glow shows, in pixels. */
+    function glowRects(group, box, i, W, H) {
+        const strips = GLOW[group];
+        if (!strips) return [];
+        const ch = (box.y1 - box.y0) / SLOTS_PER_GROUP;
+        const top = box.y0 + i * ch;
+        return strips.map((st) => {
+            const edge = box[st.from];
+            const x0 = Math.max(0, edge + st.dx0);
+            const x1 = Math.min(1, edge + st.dx1);
+            return { st, x: x0 * W, y: (top + ch * 0.2) * H, w: Math.max(2, (x1 - x0) * W), h: Math.max(2, ch * 0.5 * H) };
+        });
     }
 
     const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -200,13 +238,21 @@
         const slots = {};
         GROUP_KEYS.forEach((g) => {
             for (let i = 0; i < SLOTS_PER_GROUP; i++) {
-                slots[g + i] = { id: g + i, group: g, i, kind: GROUPS[g].kind, label: null, sim: 0, cand: null, candN: 0, feat: null, thumb: null, thumbFeat: null, covered: false, rect: null };
+                slots[g + i] = {
+                    id: g + i, group: g, i, kind: GROUPS[g].kind, label: null, sim: 0, cand: null, candN: 0, feat: null, thumb: null, thumbFeat: null, covered: false, rect: null,
+                    // picks only: the picture the current name belongs to, a new picture waiting to settle,
+                    // the hero named while the pick was locked, the "picking" glow, and a skin to learn
+                    stableF: null, prevStable: null, pendF: null, pendN: 0, settled: null, skin: false,
+                    glowAt: -99, glowKnown: false, selecting: false, learn: null, seenAt: 0,
+                };
             }
         });
 
         let canvas = null;
         let thumbCanvas = null;
         let lastFrame = null; // { bmp, W, H } kept for thumbnails / teaching
+        let frameNo = 0; // draft-screen reads so far
+        let autoLearn = true;
 
         const allRefs = (kind) => seeds.filter((r) => r.k === kind).concat(refs.filter((r) => r.k === kind));
 
@@ -287,7 +333,29 @@
             return { left: side('banA'), right: side('banE') };
         }
 
-        function updateSlot(slot, f, res) {
+        function refreshThumb(slot, f) {
+            const stale = !slot.thumbFeat || dot(slot.thumbFeat, f) < 0.97;
+            if (slot.label && slot.label !== EMPTY && (!slot.thumb || stale)) {
+                slot.thumb = makeThumb(slot.rect);
+                slot.thumbFeat = f;
+            }
+        }
+
+        function setLabel(slot, label, skin) {
+            if (slot.label !== label) slot.thumb = null; // refreshed right after
+            slot.label = label;
+            slot.skin = !!skin;
+        }
+
+        const isHeroLabel = (l) => !!l && l !== EMPTY && l !== UNKNOWN;
+
+        /** Is `hero` named in another pick slot? (A hero can only be picked once per game.) */
+        function pickedElsewhere(slot, hero) {
+            return Object.values(slots).some((o) => o !== slot && o.kind !== 'ban' && o.label === hero);
+        }
+
+        /** Ban icons: always the hero's standard picture, so plain recognition (2 reads in a row). */
+        function updateBan(slot, f, res) {
             const t = THRESHOLD[slot.kind];
             const id = res.label && res.sim >= t.sim && res.margin >= t.margin ? res.label : UNKNOWN;
             if (id === slot.cand) slot.candN++;
@@ -296,17 +364,117 @@
                 slot.candN = 1;
             }
             const instant = id !== UNKNOWN && res.sim >= 0.95;
-            if ((slot.candN >= 2 || instant) && slot.label !== id) {
-                slot.label = id;
-                slot.thumb = null; // refresh below
-            }
+            if ((slot.candN >= 2 || instant) && slot.label !== id) setLabel(slot, id, false);
             if (slot.label === id) slot.sim = res.sim;
             slot.feat = f;
-            const stale = !slot.thumbFeat || dot(slot.thumbFeat, f) < 0.97;
-            if (slot.label && slot.label !== EMPTY && (!slot.thumb || stale)) {
-                slot.thumb = makeThumb(slot.rect);
-                slot.thumbFeat = f;
+            refreshThumb(slot, f);
+        }
+
+        /**
+         * Pick portraits. A name stays with its picture; when the picture changes it is
+         * recognised again, and if it's unknown:
+         *  - it was just in another slot of the same team (players swapped): take that name;
+         *  - the pick was locked (no glow) and named: same hero, new skin. Keep the name and,
+         *    once the picture holds still, learn it for that hero.
+         */
+        function updatePick(slot, f, res, prev) {
+            const t = THRESHOLD[slot.kind];
+            const rec = res.label && res.sim >= t.sim && res.margin >= t.margin ? res.label : UNKNOWN;
+            const selecting = frameNo - slot.glowAt <= GLOW_HOLD_FRAMES;
+            const now = Date.now();
+            const continuous = now - slot.seenAt < KEEP_NAME_GAP_MS;
+            slot.seenAt = now;
+            slot.feat = f;
+            slot.selecting = selecting;
+            if (slot.stableF && dot(slot.stableF, f) >= SAME_PICTURE) {
+                slot.pendF = null;
+                slot.pendN = 0;
+                if (rec !== UNKNOWN && rec !== slot.label) {
+                    // Recognised as someone else now (taught or learned since): 2 reads in a row, or sure.
+                    if (rec === slot.cand) slot.candN++;
+                    else {
+                        slot.cand = rec;
+                        slot.candN = 1;
+                    }
+                    if (slot.candN >= 2 || res.sim >= 0.95) {
+                        setLabel(slot, rec, false);
+                        slot.learn = null;
+                    }
+                } else {
+                    slot.cand = null;
+                    slot.candN = 0;
+                }
+                if (slot.learn) {
+                    const { hero } = slot.learn;
+                    if (slot.label === hero && !selecting && slot.glowKnown && autoLearn && !pickedElsewhere(slot, hero)) addRef(slot, hero, true);
+                    slot.learn = null;
+                }
+            } else {
+                if (slot.pendF && dot(slot.pendF, f) >= SAME_PICTURE) slot.pendN++;
+                else {
+                    slot.pendF = f;
+                    slot.pendN = 1;
+                }
+                if (slot.pendN >= 2 || (rec !== UNKNOWN && res.sim >= 0.95)) commitPicture(slot, f, rec, selecting, prev, continuous);
             }
+            if (slot.label === rec) slot.sim = res.sim;
+            if (!isHeroLabel(slot.label)) {
+                if (slot.label === EMPTY) slot.settled = null;
+            } else if (!selecting) {
+                slot.settled = slot.label;
+            }
+            refreshThumb(slot, f);
+        }
+
+        function commitPicture(slot, f, rec, selecting, prev, continuous) {
+            const before = { f: slot.stableF, label: slot.label, skin: slot.skin };
+            slot.prevStable = before.f ? before : slot.prevStable;
+            slot.stableF = f;
+            slot.pendF = null;
+            slot.pendN = 0;
+            slot.cand = null;
+            slot.candN = 0;
+            slot.learn = null;
+            if (rec !== UNKNOWN) {
+                setLabel(slot, rec, false);
+                return;
+            }
+            // Swapped in from a teammate's slot?
+            for (const o of (continuous ? Object.values(slots) : [])) {
+                if (o === slot || o.group !== slot.group) continue;
+                const seen = [prev[o.id], o.prevStable].filter((p) => p && p.f);
+                const hit = seen.find((p) => dot(p.f, f) >= SAME_PICTURE);
+                if (hit) {
+                    setLabel(slot, hit.label || UNKNOWN, hit.skin);
+                    return;
+                }
+            }
+            // Same player, new look: keep the name if the pick was locked when it was named.
+            if (continuous && isHeroLabel(before.label) && slot.settled === before.label && !selecting && !pickedElsewhere(slot, before.label)) {
+                setLabel(slot, before.label, true);
+                if (AUTO_LEARN[slot.kind]) slot.learn = { hero: before.label };
+                return;
+            }
+            setLabel(slot, UNKNOWN, false);
+        }
+
+        function addRef(slot, hero, auto) {
+            const { q, s } = quantize(slot.feat);
+            const thumb = slot.thumb || (slot.rect ? makeThumb(slot.rect) : null);
+            const ref = { k: slot.kind, h: hero, q, s, t: thumb, at: Date.now(), f: dequantize(q, s) };
+            if (auto) ref.a = 1;
+            // A newer answer for the same picture replaces older ones that disagree.
+            refs = refs.filter((r) => !(r.k === slot.kind && r.h !== hero && r.f.length === slot.feat.length && dot(r.f, slot.feat) >= 0.95));
+            refs.push(ref);
+            const ofKind = refs.filter((r) => r.k === slot.kind);
+            if (ofKind.length > MAX_REFS_PER_KIND) {
+                // Drop the oldest, automatic ones first.
+                const order = ofKind.slice().sort((a, b) => (b.a ? 1 : 0) - (a.a ? 1 : 0) || a.at - b.at);
+                const drop = new Set(order.slice(0, ofKind.length - MAX_REFS_PER_KIND));
+                refs = refs.filter((r) => !drop.has(r));
+            }
+            save();
+            return thumb;
         }
 
         /** frame: { img: dataURL, excl: [[x0,y0,x1,y1]] }; returns { visible, strong, landmark, ms } */
@@ -331,7 +499,9 @@
 
             const landmark = checkLandmark(px, W, H, layout, colours);
             const excl = frame.excl || [];
+            if (opts && opts.autoLearn !== undefined) autoLearn = !!opts.autoLearn;
             const results = [];
+            const glows = {};
             let strong = 0;
             GROUP_KEYS.forEach((g) => {
                 for (let i = 0; i < SLOTS_PER_GROUP; i++) {
@@ -341,15 +511,40 @@
                     slot.covered = excl.some((e) => overlaps(e, [r.x / W, r.y / H, (r.x + r.w) / W, (r.y + r.h) / H]));
                     if (slot.covered) continue;
                     const { f, spread } = feature(px, W, H, r, slot.kind);
+                    let emptyRow = false;
+                    if (slot.kind !== 'ban') {
+                        let glow = false;
+                        let known = false;
+                        glowRects(g, layout[g], i, W, H).forEach((gr) => {
+                            if (excl.some((e) => overlaps(e, [gr.x / W, gr.y / H, (gr.x + gr.w) / W, (gr.y + gr.h) / H]))) return;
+                            known = true;
+                            const c = avgColor(px, W, H, gr.x, gr.y, gr.w, gr.h);
+                            if (gr.st.test(c)) glow = true;
+                            if (gr.st.empty && gr.st.empty(c)) emptyRow = true;
+                        });
+                        glows[slot.id] = { glow, known };
+                    }
                     // A flat, featureless crop can't be a hero picture.
-                    const res = spread < 3 ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
+                    const res = spread < 3 || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
                     const t = THRESHOLD[slot.kind];
                     if (res.label && res.sim >= t.sim && res.margin >= t.margin) strong++;
                     results.push({ slot, f, res });
                 }
             });
             const visible = landmark.visible || strong >= 3;
-            if (visible) results.forEach(({ slot, f, res }) => updateSlot(slot, f, res));
+            if (visible) {
+                frameNo++;
+                // Where every picture was before this read (to spot players swapping heroes).
+                const prev = {};
+                Object.values(slots).forEach((o) => { prev[o.id] = { f: o.stableF, label: o.label, skin: o.skin }; });
+                results.forEach(({ slot, f, res }) => {
+                    if (slot.kind === 'ban') return updateBan(slot, f, res);
+                    const gl = glows[slot.id];
+                    slot.glowKnown = !!(gl && gl.known);
+                    if (gl && gl.glow) slot.glowAt = frameNo;
+                    return updatePick(slot, f, res, prev);
+                });
+            }
             return { visible, strong, landmark, ms: Math.round(performance.now() - t0) };
         }
 
@@ -357,22 +552,40 @@
         function teach(slotId, hero) {
             const slot = slots[slotId];
             if (!slot || !slot.feat) return false;
-            const { q, s } = quantize(slot.feat);
-            const thumb = slot.thumb || (slot.rect ? makeThumb(slot.rect) : null);
-            refs.push({ k: slot.kind, h: hero, q, s, t: thumb, at: Date.now(), f: dequantize(q, s) });
-            const ofKind = refs.filter((r) => r.k === slot.kind);
-            if (ofKind.length > MAX_REFS_PER_KIND) {
-                const drop = new Set(ofKind.slice(0, ofKind.length - MAX_REFS_PER_KIND));
-                refs = refs.filter((r) => !drop.has(r));
-            }
-            save();
+            const thumb = addRef(slot, hero, false);
             slot.label = hero;
+            slot.skin = false;
             slot.cand = hero;
             slot.candN = 2;
             slot.sim = 1;
             slot.thumb = thumb;
             slot.thumbFeat = slot.feat;
+            slot.learn = null;
+            if (slot.kind !== 'ban') {
+                slot.stableF = slot.feat;
+                slot.pendF = null;
+                slot.pendN = 0;
+                if (hero === EMPTY) slot.settled = null;
+                else if (!slot.selecting) slot.settled = hero;
+            }
             return true;
+        }
+
+        /** Heroes whose taught pictures look most like this slot (best first), for naming it quickly. */
+        function suggest(slotId, n) {
+            const slot = slots[slotId];
+            if (!slot || !slot.feat) return [];
+            const kinds = slot.kind === 'ban' ? ['ban'] : ['pickE', 'pickA'];
+            const best = new Map();
+            kinds.forEach((k) => {
+                const penalty = k === slot.kind ? 0 : 0.05; // the other side's portraits are cropped a bit differently
+                allRefs(k).forEach((r) => {
+                    if (r.h === EMPTY || r.h === UNKNOWN || r.f.length !== slot.feat.length) return;
+                    const sim = dot(slot.feat, r.f) - penalty;
+                    if (!best.has(r.h) || sim > best.get(r.h)) best.set(r.h, sim);
+                });
+            });
+            return [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, n || 6).map(([hero, sim]) => ({ hero, sim }));
         }
 
         function forget(pred) {
@@ -384,6 +597,11 @@
                     const s = slots[g + i];
                     s.cand = null;
                     s.candN = 0;
+                    // Look at every picture afresh.
+                    s.stableF = null;
+                    s.prevStable = null;
+                    s.settled = null;
+                    s.learn = null;
                 }
             });
             return before - refs.length;
@@ -394,7 +612,7 @@
                 const out = [];
                 for (let i = 0; i < SLOTS_PER_GROUP; i++) {
                     const s = slots[g + i];
-                    out.push({ id: s.id, group: g, i, kind: s.kind, label: s.label, sim: s.sim, thumb: s.thumb, covered: s.covered, canTeach: !!s.feat });
+                    out.push({ id: s.id, group: g, i, kind: s.kind, label: s.label, sim: s.sim, thumb: s.thumb, covered: s.covered, canTeach: !!s.feat, skin: !!s.skin, picking: !!s.selecting });
                 }
                 return out;
             });
@@ -415,6 +633,7 @@
         return {
             process,
             teach,
+            suggest,
             forget,
             view,
             heroThumbs,

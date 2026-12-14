@@ -26,8 +26,15 @@ Mobile Legends shows picks and bans only as **pictures** (no hero names), so the
 pictures themselves: every ban icon and pick portrait sits at a fixed spot on the draft screen.
 
 - **Teach it once.** The first time a hero shows up, its tile in the panel shows the in-game picture with a
-  yellow **?** ("Tap to name"). Tap it and pick the hero. From then on that hero is recognised instantly,
-  in any slot, on either team. A new skin looks different, so it may ask once more.
+  yellow **?** ("Tap to name"). Tap it and pick the hero (the **Looks like** row suggests close matches); the
+  panel then jumps to the next unnamed pick, so naming the whole enemy team is five taps. From then on
+  that picture is recognised instantly, in any slot.
+- **Skins.** Once a pick is locked in (its slot stops glowing), changing skin before the game keeps the hero's
+  name, and the overlay learns the new enemy skin by itself, so next time it's recognised straight away.
+  Swapped heroes keep their names too. A slot that's still glowing is only a preview, so its name isn't kept.
+  (Turn the learning off in ⚙ if you prefer; **Learned hero pictures** lets you remove wrong ones.)
+- Ban icons always show the standard picture, so each banned hero needs naming only once, ever. Empty
+  slots are recognised without naming.
 - The pill next to the bubble always shows your top picks, e.g. `Lancelot 18 · Aamon 15`, plus how many enemy
   picks still need naming.
 - Tap the bubble for the full panel:
@@ -38,6 +45,9 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
 - It reads the screen about every 0.7 s while the draft is showing and only every 2 s otherwise, with screen
   mirroring paused in between, so it stays light during the match. Nothing is read from chat.
 - **—** collapses back to the bubble, **✕** stops the overlay.
+
+If the panel says **No matchups in the app yet**, open the app and use **Data Hub → Restore Database** with
+the backup you exported from the web version (or rank matchups in **Database**).
 
 ## If tiles show the wrong part of the screen
 

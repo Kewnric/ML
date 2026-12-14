@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = filePathCallback
                 return try {
-                    pickFileLauncher.launch(fileChooserParams.createIntent())
+                    pickFileLauncher.launch(fileChooserIntent(fileChooserParams))
                     true
                 } catch (e: Exception) {
                     fileCallback = null
@@ -435,6 +435,22 @@ class MainActivity : ComponentActivity() {
         Updater.downloadAndInstall(this, r, progress = { bar.progress = it }) { error ->
             runCatching { dialog.dismiss() }
             if (error != null) toast("Update failed: $error")
+        }
+    }
+
+    /**
+     * The page's file inputs say accept=".json" (backups) or accept="image/*" (hero pictures).
+     * WebView's own createIntent() passes ".json" to Android as if it were a file type, which
+     * matches no file at all, so the backup could never be picked. Build the request here instead.
+     */
+    private fun fileChooserIntent(params: WebChromeClient.FileChooserParams): Intent {
+        val accepts = params.acceptTypes.orEmpty().flatMap { it.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val imagesOnly = accepts.isNotEmpty() && accepts.all { it.startsWith("image/") }
+        return Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            // Backups: any file (they show up as JSON, text or "unknown" depending on where they came from).
+            type = if (imagesOnly) "image/*" else "*/*"
+            if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
     }
 

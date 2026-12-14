@@ -79,6 +79,7 @@ const loadSettings = () => {
     const s = readJSON(KEYS.settings, {}) || {};
     return {
         autoScan: s.autoScan !== false,
+        autoLearn: s.autoLearn !== false,
         layout: { ...V.DEFAULT_LAYOUT, ...(s.layout || {}) },
         landmark: s.landmark || V.DEFAULT_LANDMARK,
     };
@@ -137,9 +138,11 @@ const recommend = (draft, data) => {
     return { rows, blind, unavailable, enemies };
 };
 
-const badgeText = (recs, draft, unknownEnemies) => {
+const badgeText = (recs, draft, unknownEnemies, hasData) => {
     const any = ZONES.some((z) => draft[z].length) || unknownEnemies > 0;
-    if (!any || !recs.rows.length) return '';
+    if (!any) return '';
+    if (!hasData) return unknownEnemies ? `${unknownEnemies} to name · no matchups yet` : 'No matchups yet';
+    if (!recs.rows.length) return '';
     const [a, b] = recs.rows;
     let text = recs.blind ? `${a.name} · blind` : b ? `${a.name} ${a.score} · ${b.name} ${b.score}` : `${a.name} ${a.score}`;
     if (unknownEnemies) text += ` · ${unknownEnemies} to name`;
@@ -246,15 +249,24 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
     const alts = recs.rows.slice(1, 6);
     const g = (name) => slots.filter((s) => s.group === name);
     const reading = capture.available;
+    const header = !recs.blind ? 'Pick this jungler' : unknownEnemies > 0 ? 'For now · name the enemies for a counter' : 'Best blind pick';
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
-            {top ? (
+            {!hasData ? (
+                <div className="rounded-xl border border-yellow-400/40 bg-yellow-400/10 p-2">
+                    <div className="text-[12px] font-black text-yellow-200 leading-tight">No matchups in the app yet</div>
+                    <div className="text-[10px] text-yellow-100/80 leading-snug mt-0.5">
+                        Picks are ranked from your matchup list. Open the app and restore your backup (<b>Data Hub → Restore Database</b>) or rank matchups in <b>Database</b>.
+                    </div>
+                    <button onClick={() => native('openApp')} className="mt-1.5 w-full py-1 rounded-md bg-yellow-500/80 text-slate-900 text-[10px] font-bold uppercase">Open the app</button>
+                </div>
+            ) : top ? (
                 <button onClick={() => onDetail(top.name)} className="w-full text-left rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/15 to-transparent p-2">
                     <div className="flex items-center gap-2">
                         <Avatar name={top.name} size={42} images={images} />
                         <div className="flex-1 min-w-0">
                             <div className="text-[9px] uppercase tracking-widest text-cyan-400 flex items-center gap-1">
-                                <Icons.Crown size={10} /> {recs.blind ? 'Best blind pick' : 'Pick this jungler'}
+                                <Icons.Crown size={10} /> {header}
                             </div>
                             <div className="text-lg font-black text-white leading-tight truncate">{top.name}</div>
                         </div>
@@ -281,7 +293,7 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                 <div className="rounded-xl border border-white/10 p-3 text-center text-gray-500 text-[10px]">Every jungler in your roster is banned or picked.</div>
             )}
 
-            {alts.length > 0 && (
+            {hasData && alts.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                     {alts.map((r, i) => (
                         <button key={r.name} onClick={() => onDetail(r.name)} className="flex items-center gap-1 rounded-md bg-slate-800/80 border border-white/5 pl-0.5 pr-1.5 py-0.5 active:bg-slate-700">
@@ -317,8 +329,8 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                 </div>
                 {reading && (
                     <div className="flex items-start justify-between gap-1">
-                        <div className="flex gap-0.5">{g('banA').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} />)}</div>
-                        <div className="flex gap-0.5">{g('banE').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} />)}</div>
+                        <div className="flex gap-0.5">{g('banA').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} quiet />)}</div>
+                        <div className="flex gap-0.5">{g('banE').map((s) => <SlotTile key={s.id} slot={s} size={28} round images={images} onTap={() => onSlot(s)} showName={false} quiet />)}</div>
                     </div>
                 )}
                 {draft.ban.length > 0 && <div className="text-[10px] text-gray-400 mt-1 leading-snug">{draft.ban.map((b) => b.name).join(', ')}</div>}
@@ -343,11 +355,6 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                     Skipped (taken): {recs.unavailable.map((u) => u.name).join(', ')}
                 </div>
             )}
-            {!hasData && (
-                <div className="text-[9px] text-yellow-300/90 leading-snug">
-                    No matchup data in the app yet, so every jungler scores the same. Restore your backup in the app&apos;s <b>Data Hub</b>.
-                </div>
-            )}
 
             <div className="flex gap-1 pt-1">
                 <button onClick={onReset} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-white/10 text-[10px] font-bold uppercase text-gray-300 flex items-center justify-center gap-1 active:bg-slate-700">
@@ -365,14 +372,14 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
 }
 
 // ------------------------------------------------------------------ hero picker (shared by Add and Teach)
-function HeroGrid({ data, images, onPick, marks = {}, autoFocus = false }) {
+function HeroGrid({ data, images, onPick, marks = {}, dim = null, autoFocus = false }) {
     const [query, setQuery] = useState('');
     const [role, setRole] = useState('All');
     let heroes = ALL_HEROES.filter((h) => h.name !== 'Unpicked');
     data.junglerList.forEach((n) => { if (!heroes.find((h) => h.name === n)) heroes.push({ name: n, role: HERO_ROLES.JUNGLE }); });
     if (role !== 'All') heroes = heroes.filter((h) => h.role === role || (role === HERO_ROLES.JUNGLE && data.junglerList.includes(h.name)));
     if (query) heroes = heroes.filter((h) => normKey(h.name).includes(normKey(query)));
-    heroes = [...heroes].sort((a, b) => a.name.localeCompare(b.name));
+    heroes = [...heroes].sort((a, b) => (dim ? (dim.has(a.name) ? 1 : 0) - (dim.has(b.name) ? 1 : 0) : 0) || a.name.localeCompare(b.name));
     return (
         <>
             <div className="px-2 pb-1.5 space-y-1.5">
@@ -399,8 +406,9 @@ function HeroGrid({ data, images, onPick, marks = {}, autoFocus = false }) {
             <div className="px-2 pb-2 grid grid-cols-5 gap-1 content-start">
                 {heroes.map((h) => {
                     const mark = marks[h.name];
+                    const faded = dim && dim.has(h.name);
                     return (
-                        <button key={h.name} onClick={() => onPick(h.name)} className={`flex flex-col items-center rounded-lg py-1 border ${mark ? `${mark.border} ${mark.fill}` : 'border-transparent active:bg-slate-700'}`}>
+                        <button key={h.name} onClick={() => onPick(h.name)} className={`flex flex-col items-center rounded-lg py-1 border ${mark ? `${mark.border} ${mark.fill}` : 'border-transparent active:bg-slate-700'} ${faded ? 'opacity-35' : ''}`}>
                             <Avatar name={h.name} size={36} images={images} />
                             <span className="text-[9px] text-gray-300 mt-0.5 truncate w-full text-center px-0.5">{h.name}</span>
                             {mark && <span className={`text-[7px] uppercase font-bold ${mark.text}`}>{mark.label}</span>}
@@ -431,15 +439,17 @@ function AddView({ target, setTarget, draft, data, images, onAdd, onDone }) {
     );
 }
 
-function TeachView({ slot, data, images, onTeach, onBack }) {
+function TeachView({ slot, data, images, suggestions, taken, progress, onTeach, onSkip, onBack }) {
     if (!slot) return null;
     const meta = GROUP_META[slot.group];
     const current = isHero(slot.label) ? slot.label : null;
+    const likely = suggestions.filter((x) => x.hero !== current && !taken.has(x.hero) && x.sim > 0.3).slice(0, 5);
     return (
         <div className="animate-fadeIn">
             <div className="p-2 flex items-center gap-2">
                 <BackBtn onClick={onBack} />
-                <span className="flex-1" />
+                <span className="flex-1 text-right text-[9px] text-gray-500">{progress}</span>
+                <button onClick={onSkip} className="px-2 py-1 rounded-md bg-slate-800 border border-white/10 text-gray-300 text-[9px] font-bold uppercase">Skip</button>
             </div>
             <div className="px-2 pb-2 flex items-center gap-2">
                 <div className={`shrink-0 overflow-hidden border-2 ${meta.border} ${slot.kind === 'ban' ? 'rounded-full' : 'rounded-lg'} bg-slate-800`} style={{ width: 60, height: 60 }}>
@@ -447,14 +457,31 @@ function TeachView({ slot, data, images, onTeach, onBack }) {
                 </div>
                 <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-black text-white leading-tight">{current ? `Not ${current}?` : 'Who is this?'}</div>
-                    <div className={`text-[10px] ${meta.text}`}>{meta.label}, slot {slot.i + 1}</div>
-                    <div className="text-[9px] text-gray-500 leading-tight mt-0.5">Pick the hero once and it&apos;s recognised automatically from now on.</div>
+                    <div className={`text-[10px] ${meta.text}`}>{meta.label}, slot {slot.i + 1}{slot.picking ? ' · still picking' : ''}</div>
+                    <div className="text-[9px] text-gray-500 leading-tight mt-0.5">
+                        {slot.kind === 'ban'
+                            ? 'Ban icons never change, so each hero only needs naming once.'
+                            : 'Name it once: this picture is recognised from now on, and new skins are learned by themselves.'}
+                    </div>
                 </div>
             </div>
+            {likely.length > 0 && (
+                <div className="px-2 pb-2">
+                    <div className="text-[9px] uppercase tracking-widest text-gray-500 mb-1">Looks like</div>
+                    <div className="flex gap-1">
+                        {likely.map((x) => (
+                            <button key={x.hero} onClick={() => onTeach(x.hero)} className="flex-1 min-w-0 flex flex-col items-center rounded-lg py-1 border border-cyan-500/40 bg-cyan-500/10 active:bg-cyan-500/25">
+                                <Avatar name={x.hero} size={32} images={images} />
+                                <span className="text-[9px] text-white mt-0.5 truncate w-full text-center px-0.5">{x.hero}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
             <div className="px-2 pb-2">
                 <button onClick={() => onTeach(V.EMPTY)} className="w-full py-1.5 rounded-md bg-slate-800 border border-white/10 text-gray-300 text-[10px] font-bold uppercase">It&apos;s empty / not a hero</button>
             </div>
-            <HeroGrid data={data} images={images} onPick={(name) => onTeach(name)} />
+            <HeroGrid key={slot.id} data={data} images={images} dim={taken} onPick={(name) => onTeach(name)} />
         </div>
     );
 }
@@ -540,6 +567,7 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
 
             <div className="rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1">
                 <Toggle on={settings.autoScan} onChange={(v) => setSettings((s) => ({ ...s, autoScan: v }))} label="Read the draft automatically" hint="About every 0.7 s on the draft screen, every 2 s otherwise." />
+                <Toggle on={settings.autoLearn} onChange={(v) => setSettings((s) => ({ ...s, autoLearn: v }))} label="Learn new skins by itself" hint="When a named enemy changes skin before the game, remember the new picture for that hero." />
             </div>
 
             <button onClick={onLearned} className="w-full flex items-center justify-between rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1.5 text-left">
@@ -595,6 +623,15 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
     );
 }
 
+const summarizeRefs = (list, kindLabel) => {
+    const counts = {};
+    list.forEach((r) => {
+        const key = r.a ? 'learned skin' : kindLabel[r.k];
+        counts[key] = (counts[key] || 0) + 1;
+    });
+    return Object.entries(counts).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ');
+};
+
 function LearnedView({ engine, version, onChanged, onBack }) {
     const [confirmAll, setConfirmAll] = useState(false);
     const refs = useMemo(() => engine.refs(), [engine, version]);
@@ -605,7 +642,7 @@ function LearnedView({ engine, version, onChanged, onBack }) {
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
             <BackBtn onClick={onBack} />
-            <div className="text-[10px] text-gray-400 leading-snug">Pictures you named. If a hero keeps getting recognised wrong, remove its pictures here and name it again.</div>
+            <div className="text-[10px] text-gray-400 leading-snug">Pictures you named, plus skins it learned by itself. If a hero keeps getting recognised wrong, remove its pictures here and name it again.</div>
             {names.length === 0 && <div className="text-[10px] text-gray-500 py-4 text-center">Nothing learned yet. Tap a “?” tile during a draft to name it.</div>}
             {names.map((h) => (
                 <div key={h} className="flex items-center gap-2 rounded-lg bg-slate-800/70 border border-white/5 p-1">
@@ -618,7 +655,7 @@ function LearnedView({ engine, version, onChanged, onBack }) {
                     </div>
                     <div className="flex-1 min-w-0">
                         <div className="text-[11px] text-white truncate">{h === V.EMPTY ? 'Empty / not a hero' : h}</div>
-                        <div className="text-[9px] text-gray-500">{byHero[h].map((r) => kindLabel[r.k]).join(', ')}</div>
+                        <div className="text-[9px] text-gray-500">{summarizeRefs(byHero[h], kindLabel)}</div>
                     </div>
                     <button onClick={() => { engine.forget((r) => r.h === h); onChanged(); }} className="p-1.5 text-gray-400 active:text-red-400"><Icons.Trash2 size={13} /></button>
                 </div>
@@ -678,7 +715,7 @@ function OverlayApp() {
     const hasData = Object.keys(data.matchupData).length > 0;
 
     useEffect(() => { localStorage.setItem(KEYS.settings, JSON.stringify(settings)); }, [settings]);
-    useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies)); }, [recs, draft, unknownEnemies]);
+    useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies, hasData)); }, [recs, draft, unknownEnemies, hasData]);
     useEffect(() => {
         native('setAutoScan', !!(settings.autoScan && capture.available), active ? ACTIVE_MS : IDLE_MS);
     }, [settings.autoScan, capture.available, active]);
@@ -709,7 +746,7 @@ function OverlayApp() {
         if (busy.current) return; // still working on the previous image
         busy.current = true;
         try {
-            const r = await engine.process(frame, { layout: settings.layout, landmark: settings.landmark });
+            const r = await engine.process(frame, { layout: settings.layout, landmark: settings.landmark, autoLearn: settings.autoLearn });
             const now = Date.now();
             if (frame.snap) setSnapshot({ img: frame.img, w: frame.w, h: frame.h });
             setScan({ t: now, visible: r.visible, ms: r.ms, lm: r.landmark.ok });
@@ -750,13 +787,47 @@ function OverlayApp() {
             setView('add');
         }
     };
+    // Naming: after each answer, go straight to the next unnamed slot of the same group.
+    const nextUnnamed = (fromId) => {
+        const v = engine.view();
+        const cur = v.find((s) => s.id === fromId);
+        if (!cur) return null;
+        const same = v.filter((s) => s.group === cur.group);
+        const order = [...same.slice(cur.i + 1), ...same.slice(0, cur.i)];
+        return order.find((s) => s.label === V.UNKNOWN && !s.covered && s.canTeach) || null;
+    };
     const teach = (hero) => {
-        if (teachId && engine.teach(teachId, hero)) {
+        const id = teachId;
+        if (id && engine.teach(id, hero)) {
             setLearnedVersion((v) => v + 1);
             publishSlots();
         }
-        setView('main');
+        const next = id && nextUnnamed(id);
+        if (next) setTeachId(next.id);
+        else setView('main');
     };
+    const skipTeach = () => {
+        const next = teachId && nextUnnamed(teachId);
+        if (next) setTeachId(next.id);
+        else setView('main');
+    };
+    const teachSlot = slots.find((s) => s.id === teachId);
+    const teachTaken = useMemo(() => {
+        // Heroes that can't be in this slot: picked elsewhere, or banned (for picks).
+        const out = new Set();
+        if (!teachSlot) return out;
+        slots.forEach((s) => {
+            if (s.id === teachSlot.id || !isHero(s.label)) return;
+            if (teachSlot.kind === 'ban' ? s.kind !== 'ban' || s.group === teachSlot.group : true) out.add(s.label);
+        });
+        return out;
+    }, [slots, teachSlot]);
+    const teachSuggestions = useMemo(() => (teachId ? engine.suggest(teachId, 8) : []), [engine, teachId, learnedVersion, view]);
+    const teachProgress = (() => {
+        if (!teachSlot) return '';
+        const left = slots.filter((s) => s.group === teachSlot.group && s.label === V.UNKNOWN && !s.covered).length;
+        return left > 1 ? `${left} left to name` : '';
+    })();
 
     const dot = !capture.available ? 'bg-gray-500' : !settings.autoScan ? 'bg-yellow-500' : scan && scan.visible ? 'bg-green-400 animate-pulse' : 'bg-green-800';
     const label = !capture.available ? 'manual' : !settings.autoScan ? 'paused' : scan && scan.visible ? 'reading draft' : 'waiting';
@@ -793,7 +864,7 @@ function OverlayApp() {
                     />
                 )}
                 {view === 'add' && <AddView target={addTarget} setTarget={setAddTarget} draft={draft} data={data} images={images} onAdd={addManual} onDone={() => setView('main')} />}
-                {view === 'teach' && <TeachView slot={slots.find((s) => s.id === teachId)} data={data} images={images} onTeach={teach} onBack={() => setView('main')} />}
+                {view === 'teach' && <TeachView slot={teachSlot} data={data} images={images} suggestions={teachSuggestions} taken={teachTaken} progress={teachProgress} onTeach={teach} onSkip={skipTeach} onBack={() => setView('main')} />}
                 {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} onBack={() => setView('main')} />}
                 {view === 'settings' && (
                     <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} onLearned={() => setView('learned')} onBack={() => setView('main')} />
