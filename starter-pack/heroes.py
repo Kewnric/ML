@@ -65,6 +65,7 @@ ENEMY_RAW = {
     "Khaleed": "acc=2 tank=2 sus=2 duel=2 slip=1",
     "Mathilda": "peel=2 slip=2 squishy=2 burst=1 heal=1 caster=1",
     "Gloo": "acc=2 tank=3 sus=2 duel=2",
+    "Marcel": "acc=3 tank=2 peel=2 plock=1 antitank=1",
     "Edith": "acc=2 tank=3 burst=1 peel=1 duel=2",
     "Floryn": "heal=3 peel=2 squishy=3 acc=1 caster=1",
     "Chip": "peel=2 tank=2 acc=1 slip=1",
@@ -73,8 +74,9 @@ ENEMY_RAW = {
     "Hilda": "tank=2 sus=2 duel=3 burst=2 invade=1",
     "Diggie": "peel=3 cleanse=3 squishy=2 plock=1 caster=1",
     # ---- gold
-    "Miya": "squishy=3 burst=2 kite=1 basic=3 late=2 slip=1",
-    "Bruno": "squishy=2 burst=2 basic=3 kite=1 late=1",
+    "Miya": "squishy=3 burst=2 kite=1 basic=3 late=2 slip=1 stealth=2",
+    "Obsidia": "squishy=2 burst=2 basic=3 slip=1 plock=1 antidash=2 kite=1 late=2",
+    "Bruno": "squishy=2 burst=2 basic=3 kite=1 slip=1 late=1",
     "Clint": "squishy=2 burst=2 plock=1 kite=2 basic=2 invade=1",
     "Layla": "squishy=3 burst=2 basic=3 late=3 kite=1",
     "Moskov": "squishy=2 burst=2 basic=3 kite=2 plock=1 slip=1 late=1",
@@ -87,7 +89,7 @@ ENEMY_RAW = {
     "Harith": "squishy=1 burst=2 slip=3 kite=2 sus=1 late=1 caster=2",
     "Granger": "squishy=2 burst=3 slip=1 kite=1",
     "Wanwan": "squishy=2 burst=2 slip=3 basic=3 kite=2 late=1",
-    "Popol and Kupa": "squishy=2 burst=1 vision=2 plock=2 kite=1 peel=1 basic=2 invade=1",
+    "Popol and Kupa": "squishy=2 burst=1 vision=2 plock=2 kite=1 peel=1 slip=1 basic=2 invade=1",
     "Brody": "squishy=2 burst=2 kite=2 basic=2",
     "Beatrix": "squishy=3 burst=3",
     "Natan": "squishy=3 burst=2 basic=2 late=2",
@@ -113,7 +115,7 @@ ENEMY_RAW = {
     "Terizla": "tank=2 acc=2 burst=2 duel=2 sus=1",
     "X.Borg": "tank=2 sus=1 burst=2 duel=2 slip=1 antitank=1",
     "Dyrroth": "duel=3 burst=2 antitank=2 invade=2 tank=1 basic=1",
-    "Masha": "tank=2 sus=2 antitank=2 duel=3 late=1 basic=2",
+    "Masha": "tank=2 sus=2 burst=2 duel=3 plock=1 slip=1 basic=2",
     "Silvanna": "plock=2 acc=1 antidash=1 burst=2 duel=2 slip=1 caster=1",
     "Yu Zhong": "sus=3 tank=2 duel=3 burst=2 acc=1 slip=1 basic=1",
     "Benedetta": "slip=3 burst=2 plock=1 duel=2 invade=1 basic=1",
@@ -123,6 +125,7 @@ ENEMY_RAW = {
     "Arlott": "slip=2 plock=2 sus=2 duel=3 burst=2",
     "Cici": "slip=2 sus=2 duel=2 burst=1 acc=1 basic=2",
     "Lukas": "tank=2 sus=2 duel=3 burst=2 plock=1",
+    "Sora": "burst=2 squishy=1 slip=2 duel=2 acc=2 plock=1 tank=1",
     # ---- mid
     "Nana": "squishy=3 burst=2 plock=2 acc=1 peel=1 kite=1 aoe=1 caster=3",
     "Eudora": "squishy=3 burst=3 plock=3 caster=3",
@@ -173,6 +176,7 @@ ENEMY_RAW = {
     "Roger": "burst=2 duel=2 invade=2 kite=1 sus=1 basic=2",
     "Harley": "burst=3 squishy=2 slip=2 duel=1 caster=3",
     "Yi Sun-Shin": "burst=2 squishy=2 vision=2 kite=1 basic=2",
+    "Hirara": "burst=3 squishy=2 slip=3 duel=2 invade=2 plock=1 acc=1",
 }
 
 # The mechanic behind a tag, in words, for heroes where it matters.
@@ -207,6 +211,11 @@ MECH = {
     ("Zilong", "plock"): ("Spear Flip throws you", "Spear Flip throws you behind him, away from your target"),
     ("Arlott", "plock"): ("Dash stun catches you", "his dash stuns and he keeps dashing onto marked targets"),
     ("Minotaur", "peel"): ("Knock-ups guard the carry", "his knock-ups and ultimate guard his carry"),
+    ("Marcel", "acc"): ("Golden Hour freezes the area", "Golden Hour stops every unit in a wide area except Marcel"),
+    ("Obsidia", "antidash"): ("Ult tether locks your dashes", "her ultimate tethers you and disables your movement skills"),
+    ("Gloo", "attach"): ("Ult sticks Gloo to you", "his ultimate attaches Gloo to you for up to 9 s and passes 80% of the damage he takes on to you, except turret damage"),
+    ("Hirara", "plock"): ("Spin combo immobilizes you", "her Infernal Torrent combo immobilizes you for 0.8 s"),
+    ("Sora", "acc"): ("Torrent pull and stuns", "his Torrent form pulls you in and Stormbind stuns repeatedly"),
     ("Tigreal", "acc"): ("Implosion pulls divers in", "Implosion pulls and stuns everyone nearby"),
     ("Atlas", "acc"): ("Fatal Links drags you in", "Fatal Links drags the whole fight into a stun"),
     ("Akai", "acc"): ("Ult spins you away", "his ultimate spins you away from your target"),
@@ -276,6 +285,7 @@ DEFAULT_MECH = {
     "vision": ("Reveals you", "it reveals stealth"),
     "antitank": ("Shreds tanks", "its true or %HP damage melts tanks"),
     "cleanse": ("Cleanses your CC", "it removes your crowd control"),
+    "attach": ("Attaches to you", "its ultimate attaches to you"),
 }
 
 JUNGLER_RAW = {
@@ -315,6 +325,17 @@ JUNGLER_RAW = {
     "Nolan":         "dash=3 prec=2 squishy=2 burst=3 gap=3 early=1 duel=1 melee=1",
     "Suyou":         "dash=2 prec=1 pclick=1 squishy=1 tank=1 sus=1 burst=2 gap=2 early=1 duel=2 melee=1",
     "Lukas":         "dash=2 prec=1 tank=1 sus=2 burst=2 antitank=1 gap=2 early=1 duel=2 melee=1",
+    # Added in version 2 of the pack.
+    "Hirara":        "dash=3 prec=2 squishy=2 burst=3 gap=3 early=2 ccimm=1 duel=2 cc=1 melee=1",
+    "Sora":          "dash=2 prec=1 squishy=1 tank=1 burst=2 gap=2 early=1 duel=2 cc=2 melee=1",
+    "Akai":          "dash=1 prec=1 tank=3 sus=1 gap=2 early=1 duel=1 cc=3 melee=1",
+    "Zilong":        "dash=2 prec=1 pclick=2 squishy=1 tank=1 sus=1 burst=2 gap=2 early=1 duel=2 cc=1 melee=1",
+    "Benedetta":     "dash=3 prec=2 squishy=1 tank=1 burst=2 gap=3 early=1 duel=2 ccimm=1 cc=1 melee=1",
+    "Paquito":       "dash=2 prec=1 squishy=1 tank=1 sus=1 shield=1 burst=3 gap=2 early=2 duel=3 cc=2 melee=1",
+    "Thamuz":        "dash=1 prec=1 tank=2 sus=2 burst=1 antitank=1 gap=2 early=2 duel=3 melee=1",
+    "Chou":          "dash=2 prec=2 pclick=2 squishy=1 tank=1 burst=2 gap=2 early=2 duel=2 ccimm=1 cc=3 melee=1",
+    "X.Borg":        "dash=1 prec=1 tank=2 sus=1 shield=2 burst=2 antitank=1 gap=1 early=1 duel=2 melee=1",
+    "Hilda":         "dash=1 prec=1 tank=2 sus=2 burst=2 gap=2 early=2 duel=3 cc=1 melee=1",
 }
 
 # How each jungler wins, and the words for what it relies on (used in the notes and the paper).
@@ -354,10 +375,20 @@ JUNGLER_INFO = {
     "Nolan": ("Dash assassin who opens rifts and slashes through them.", "rift dashes", "rift lines", ""),
     "Suyou": ("Switches between a fast mortal form and a strong immortal form; wins extended duels.", "form dashes", "", ""),
     "Lukas": ("Durable fighter; Flash Step closes the gap and his beast form outlasts duels.", "Flash Step", "", ""),
+    "Hirara": ("Combo assassin with only two skills that merge into combos: Infernal Torrent immobilizes, Falling Maple strikes while untargetable.", "Meisen-e dashes", "Kaerazu fan sweeps", ""),
+    "Sora": ("Switches between Thunder form for burst and Torrent form for crowd control (pull, stuns, knock-up).", "Windstride leap", "", ""),
+    "Akai": ("Tank jungler: Heavy Spin pushes divers away and Thousand Pounds pins a carry to a wall.", "Thousand Pounds leap", "", ""),
+    "Zilong": ("Split-push duelist: Spear Flip throws a target to his side and Supreme Warrior speeds up his attacks.", "Spear Strike", "", "Spear Flip"),
+    "Benedetta": ("Dashing swordswoman: Elapsed Daytime blocks damage and counter-dashes; Alecto: Final Blow finishes fights.", "dashes", "dash angles", ""),
+    "Paquito": ("Punch-combo fighter: every third skill is enhanced for stuns, knock-ups and burst.", "punch dashes", "", ""),
+    "Thamuz": ("Sustained burner: his scythes and burning area melt anyone who stays close.", "scythe dash", "scythe throws", ""),
+    "Chou": ("Kung-fu fighter: Jeet Kune Do knocks up, Shunpo dodges crowd control and The Way of Dragon kicks a target away.", "Jeet Kune Do dashes", "", "The Way of Dragon"),
+    "X.Borg": ("Armored flamethrower: fire armor soaks damage while his flames burn the area.", "", "Fire Missiles", ""),
+    "Hilda": ("Bush-fighting bruiser who wins early duels and heals from stacking marks.", "Wild Charge", "", ""),
 }
 
 # Enemy heroes that fight at melee range (used by the drain and range rules).
-_RANGED_SUPPORTS = {"Estes", "Angela", "Rafaela", "Floryn", "Diggie", "Selena", "Mathilda", "Kalea", "Chip"}
+_RANGED_SUPPORTS = {"Estes", "Angela", "Rafaela", "Floryn", "Diggie", "Selena", "Mathilda", "Kalea", "Chip", "Marcel"}
 _RANGED_JUNGLE = {"Yi Sun-Shin", "Roger", "Harley"}
 
 
@@ -379,7 +410,8 @@ def _melee_names():
 MELEE = _melee_names()
 
 # Newer heroes whose kits come from guide summaries rather than long play history.
-LOW_CONFIDENCE = {"Suyou", "Lukas", "Zetian", "Zhuxin", "Kalea", "Chip", "Nolan", "Cici", "Ixia", "Novaria", "Arlott"}
+LOW_CONFIDENCE = {"Suyou", "Lukas", "Zetian", "Zhuxin", "Kalea", "Chip", "Nolan", "Cici", "Ixia", "Novaria", "Arlott",
+                  "Hirara", "Sora", "Obsidia", "Marcel", "Masha", "Popol and Kupa"}  # last three: 2026 reworks
 
 
 def parse(raw):
@@ -393,5 +425,92 @@ def parse(raw):
     return out
 
 
+# ---- Version 2 interactions, added on top of the ratings above.
+#  untarget  stealth or untargetable windows that make point-and-click skills miss or wait
+#  dive      engages by dashing into your team, so counter-engage punishes it
+#  channel   a key skill is a channel or charge that hard crowd control cancels
+#  attach    attaches to you (Gloo's ultimate)
+ENEMY_EXTRA = {
+    "Lancelot": "untarget=2 dive=3", "Hayabusa": "untarget=2 dive=2", "Ling": "untarget=1 dive=3",
+    "Benedetta": "untarget=2 dive=3", "Wanwan": "untarget=2", "Kadita": "untarget=1", "Lunox": "untarget=1",
+    "Valentina": "untarget=1", "Miya": "untarget=2", "Lesley": "untarget=1", "Natalia": "untarget=3 dive=2",
+    "Aamon": "untarget=2 dive=2", "Fanny": "dive=3", "Gusion": "dive=2", "Joy": "dive=3", "Nolan": "dive=3",
+    "Hirara": "dive=3 untarget=1", "Masha": "dive=2", "Alpha": "dive=2", "Martis": "dive=2", "Paquito": "dive=3", "Chou": "dive=2",
+    "Guinevere": "dive=3 channel=0", "Arlott": "dive=3", "Suyou": "dive=2", "Saber": "dive=2", "Karina": "dive=2",
+    "Helcurt": "dive=2", "Julian": "dive=2", "Freya": "dive=2", "Leomord": "dive=2 channel=1",
+    "Lapu-Lapu": "dive=2", "Thamuz": "dive=2", "Dyrroth": "dive=2", "Alucard": "dive=2", "Harley": "dive=2",
+    "Sora": "dive=2 untarget=1", "Lukas": "dive=2", "Cici": "dive=2", "Yu Zhong": "dive=2", "Khaleed": "dive=2",
+    "Silvanna": "dive=2", "Zilong": "dive=2", "Atlas": "dive=2", "Tigreal": "dive=2", "Gatotkaca": "dive=2",
+    "Akai": "dive=2", "Johnson": "dive=2 channel=1", "Khufra": "dive=2", "Edith": "dive=2", "Esmeralda": "dive=2",
+    "Baxia": "dive=2", "Yin": "dive=1", "Roger": "dive=1", "Balmond": "dive=1", "Barats": "dive=1",
+    "Hilda": "dive=1", "Franco": "channel=2", "Gord": "channel=2", "Odette": "channel=3", "Yve": "channel=2",
+    "Pharsa": "channel=2", "Alice": "channel=1", "Badang": "channel=2", "Aldous": "channel=1", "Novaria": "channel=1",
+    "Gloo": "attach=3",
+}
+
+#  interrupt  instant hard crowd control that can cancel a channel or a dash
+#  punish     counter-engage that turns an enemy's dash into your team against them
+#  aoe        area damage that still hits heroes hiding in stealth or untargetable
+JUNGLER_EXTRA = {
+    "Saber": "interrupt=3", "Barats": "interrupt=3 punish=1 aoe=1", "Yin": "interrupt=3 aoe=1",
+    "Popol and Kupa": "interrupt=3 punish=2 aoe=1", "Fredrinn": "interrupt=2 punish=2 aoe=2",
+    "Martis": "interrupt=2 punish=1 aoe=2", "Freya": "interrupt=2 aoe=1", "Alpha": "interrupt=2 punish=1 aoe=2",
+    "Baxia": "interrupt=2 punish=1 aoe=1", "Julian": "interrupt=2 aoe=2", "Helcurt": "interrupt=2 aoe=1",
+    "Natalia": "interrupt=2", "Alice": "interrupt=1 aoe=3", "Lukas": "interrupt=1 punish=1 aoe=1",
+    "Suyou": "interrupt=1 aoe=1", "Joy": "interrupt=1 aoe=1", "Dyrroth": "interrupt=1 aoe=2", "Roger": "interrupt=1",
+    "Balmond": "aoe=3", "Bane": "aoe=2", "Aulus": "aoe=1", "Hanzo": "aoe=2", "Lancelot": "aoe=1", "Ling": "aoe=1",
+    "Gusion": "aoe=1", "Harley": "aoe=1", "Karina": "aoe=2", "Nolan": "aoe=1", "Leomord": "aoe=1",
+    "Yi Sun-Shin": "aoe=1", "Alucard": "aoe=1",
+    "Hirara": "interrupt=1 aoe=2", "Sora": "interrupt=2 punish=1 aoe=1", "Akai": "interrupt=3 punish=3 aoe=2",
+    "Zilong": "interrupt=2 punish=1", "Benedetta": "interrupt=2 punish=1 aoe=1", "Paquito": "interrupt=2 punish=1 aoe=1",
+    "Thamuz": "aoe=3", "Chou": "interrupt=3 punish=2 aoe=1", "X.Borg": "interrupt=1 aoe=3", "Hilda": "interrupt=2 punish=1 aoe=1",
+}
+
+# Lord and Turtle: how well each hero takes the last hit, 0-5. Junglers are rated with
+# Retribution; everyone else is rated as a steal threat without it.
+OBJECTIVE = {
+    "Lancelot": (5, "Thorned Rose burst while invulnerable"), "Leomord": (5, "Fully charged Momentum"),
+    "Suyou": (5, "Skill burst on demand in either form"), "Ling": (5, "Wall entry, ultimate burst"),
+    "Hirara": (5, "Kaerazu hits 3x; Falling Maple untargetable"), "Gusion": (4, "Dagger burst on demand"),
+    "Fanny": (4, "Cable in, burst, cable out"), "Hayabusa": (4, "Shadow Kill burst, untargetable"),
+    "Karina": (4, "True-damage burst"), "Aamon": (4, "Endless Shards burst"), "Saber": (4, "Triple Sweep burst"),
+    "Roger": (4, "Wolf-form burst"), "Nolan": (4, "Rift slashes burst"), "Alpha": (3, "Beta's true-damage strikes"),
+    "Yi Sun-Shin": (3, "Ranged burst from outside the pit"), "Julian": (3, "Combo burst"), "Joy": (3, "Rhythm burst"),
+    "Harley": (3, "Card and mark burst"), "Helcurt": (3, "Burst after a silence"), "Martis": (3, "Strong early burst"),
+    "Dyrroth": (3, "Penetration burst"), "Freya": (3, "Sacred Orb burst"), "Balmond": (3, "Lethal Counter finisher"),
+    "Bane": (3, "Shark wave chunks the objective"), "Hanzo": (3, "Demon Feast and demon-form burst"),
+    "Aulus": (3, "Heavy hits once stacked"), "Lukas": (3, "Beast-form burst"), "Sora": (3, "Thunder-form burst"),
+    "Yin": (3, "Lieyin burst"), "Paquito": (3, "Enhanced punch burst"), "Benedetta": (3, "Dash burst"),
+    "Sun": (2, "Clones add steady damage"), "Alucard": (2, "Sustained damage"), "Alice": (2, "Blood Ode drain"),
+    "Zilong": (2, "Fast attacks in ultimate"), "Chou": (2, "Kick-combo burst"), "Thamuz": (2, "Burning area"),
+    "X.Borg": (2, "Flame burst"), "Hilda": (2, "Duel burst"), "Natalia": (2, "Burst from stealth"),
+    "Popol and Kupa": (2, "Kupa's bites"), "Barats": (1, "Slow without stacks"), "Baxia": (1, "Low damage"),
+    "Fredrinn": (1, "Low damage"), "Akai": (1, "Low damage"),
+    # steal threats without Retribution
+    "Moskov": (2, "Long spear across the pit"), "Granger": (2, "Ultimate burst"), "Beatrix": (2, "Ultimate burst"),
+    "Xavier": (2, "Long beam over walls"), "Novaria": (2, "Charged shot over walls"), "Cecilion": (2, "Long-range meteors"),
+    "Eudora": (2, "Ultimate burst"), "Aurora": (2, "Ultimate burst"), "Kagura": (2, "Umbrella burst"),
+    "Aldous": (2, "Soul Steal hit"), "Lesley": (1, ""), "Karrie": (1, ""), "Claude": (1, ""), "Brody": (1, ""),
+    "Natan": (1, ""), "Layla": (1, ""), "Irithel": (1, ""), "Clint": (1, ""), "Bruno": (1, ""), "Miya": (1, ""),
+    "Kimmy": (1, ""), "Harith": (1, ""), "Melissa": (1, ""), "Ixia": (1, ""), "Obsidia": (1, ""), "Vale": (1, ""),
+    "Lylia": (1, ""), "Pharsa": (1, ""), "Gord": (1, ""), "Cyclops": (1, ""), "Chang'e": (1, ""), "Zhask": (1, ""),
+    "Kadita": (1, ""), "Valentina": (1, ""), "Yve": (1, ""), "Odette": (1, ""), "Zhuxin": (1, ""), "Zetian": (1, ""),
+    "Lunox": (1, ""), "Vexana": (1, ""), "Selena": (1, ""), "Valir": (1, ""), "Lapu-Lapu": (1, ""), "Argus": (1, ""),
+    "Terizla": (1, ""), "Silvanna": (1, ""), "Yu Zhong": (1, ""), "Khaleed": (1, ""), "Masha": (1, ""),
+    "Phoveus": (1, ""), "Badang": (1, ""), "Guinevere": (1, ""), "Cici": (1, ""), "Arlott": (1, ""),
+}
+
+# Heroes whose main damage is magic (team composition: an all-physical team is easy to itemize against).
+MAGIC = {
+    "Alice", "Gusion", "Harley", "Aamon", "Julian", "Karina", "Bane", "Vexana", "Nana", "Eudora", "Gord", "Kagura",
+    "Cyclops", "Aurora", "Odette", "Zhask", "Pharsa", "Valir", "Chang'e", "Selena", "Vale", "Lunox", "Kimmy",
+    "Harith", "Kadita", "Faramis", "Lylia", "Cecilion", "Luo Yi", "Valentina", "Xavier", "Novaria", "Zhuxin",
+    "Zetian", "Yve", "Esmeralda", "Johnson", "Hylos", "Kaja", "Carmilla", "Mathilda", "Estes", "Angela", "Floryn",
+    "Rafaela", "Diggie", "Chip", "Kalea", "Uranus",
+}
+
 ENEMY = parse(ENEMY_RAW)
 JUNGLER = parse(JUNGLER_RAW)
+for _table, _extra in ((ENEMY, ENEMY_EXTRA), (JUNGLER, JUNGLER_EXTRA)):
+    for _name, _spec in _extra.items():
+        _table[_name].update(parse({_name: _spec})[_name])

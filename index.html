@@ -64,6 +64,7 @@
             MessageSquare: (p) => <Icon {...p} path={<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>} />,
             Search: (p) => <Icon {...p} path={<><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></>} />,
             Crown: (p) => <Icon {...p} path={<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/>} />,
+            Shield: (p) => <Icon {...p} path={<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>} />,
             RotateCcw: (p) => <Icon {...p} path={<><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></>} />,
             Chart: (p) => <Icon {...p} path={<><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></>} />,
             Info: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></>} />,
@@ -78,11 +79,11 @@
         // --- DATA ---
         const HERO_ROLES = { ROAM: 'Roaming', GOLD: 'Gold Lane', EXP: 'Exp Lane', MID: 'Mid Lane', JUNGLE: 'Jungling' };
         const RAW_HERO_DATA = {
-          [HERO_ROLES.ROAM]: ["Saber", "Tigreal", "Akai", "Franco", "Rafaela", "Minotaur", "Natalia", "Chou", "Johnson", "Estes", "Gatotkaca", "Grock", "Hylos", "Jawhead", "Angela", "Kaja", "Selena", "Belerick", "Minsitthar", "Khufra", "Carmilla", "Atlas", "Khaleed", "Mathilda", "Gloo", "Edith", "Floryn", "Chip", "Kalea", "Lolita", "Hilda", "Diggie"],
-          [HERO_ROLES.GOLD]: ["Miya", "Bruno", "Clint", "Layla", "Moskov", "Karrie", "Irithel", "Lesley", "Hanabi", "Claude", "Kimmy", "Harith", "Granger", "Wanwan", "Popol and Kupa", "Brody", "Beatrix", "Natan", "Melissa", "Ixia"],
-          [HERO_ROLES.EXP]: ["Balmond", "Alice", "Bane", "Zilong", "Freya", "Chou", "Sun", "Alpha", "Ruby", "Lapu-Lapu", "Gatotkaca", "Argus", "Jawhead", "Uranus", "Aldous", "Thamuz", "Minsitthar", "Badang", "Guinevere", "Esmeralda", "Terizla", "X.Borg", "Dyrroth", "Masha", "Silvanna", "Yu Zhong", "Benedetta", "Khaleed", "Paquito", "Gloo", "Phoveus", "Edith", "Yin", "Arlott", "Cici", "Lukas", "Hilda"],
+          [HERO_ROLES.ROAM]: ["Saber", "Tigreal", "Akai", "Franco", "Rafaela", "Minotaur", "Natalia", "Chou", "Johnson", "Estes", "Gatotkaca", "Grock", "Hylos", "Jawhead", "Angela", "Kaja", "Selena", "Belerick", "Minsitthar", "Khufra", "Carmilla", "Atlas", "Khaleed", "Mathilda", "Gloo", "Edith", "Floryn", "Chip", "Kalea", "Lolita", "Hilda", "Diggie", "Marcel"],
+          [HERO_ROLES.GOLD]: ["Miya", "Bruno", "Clint", "Layla", "Moskov", "Karrie", "Irithel", "Lesley", "Hanabi", "Claude", "Kimmy", "Harith", "Granger", "Wanwan", "Popol and Kupa", "Brody", "Beatrix", "Natan", "Melissa", "Ixia", "Obsidia"],
+          [HERO_ROLES.EXP]: ["Balmond", "Alice", "Bane", "Zilong", "Freya", "Chou", "Sun", "Alpha", "Ruby", "Lapu-Lapu", "Gatotkaca", "Argus", "Jawhead", "Uranus", "Aldous", "Thamuz", "Minsitthar", "Badang", "Guinevere", "Esmeralda", "Terizla", "X.Borg", "Dyrroth", "Masha", "Silvanna", "Yu Zhong", "Benedetta", "Khaleed", "Paquito", "Gloo", "Phoveus", "Edith", "Yin", "Arlott", "Cici", "Lukas", "Hilda", "Sora"],
           [HERO_ROLES.MID]: ["Nana", "Eudora", "Gord", "Kagura", "Cyclops", "Aurora", "Odette", "Zhask", "Pharsa", "Valir", "Chang'e", "Selena", "Vale", "Lunox", "Kimmy", "Harith", "Kadita", "Faramis", "Lylia", "Cecilion", "Luo Yi", "Valentina", "Xavier", "Novaria", "Zhuxin", "Zetian", "Vexana", "Yve"],
-          [HERO_ROLES.JUNGLE]: ["Balmond", "Saber", "Alice", "Alucard", "Karina", "Bane", "Fanny", "Hayabusa", "Freya", "Natalia", "Sun", "Alpha", "Yi Sun-Shin", "Roger", "Harley", "Lancelot", "Helcurt", "Gusion", "Martis", "Leomord", "Hanzo", "Ling", "Dyrroth", "Baxia", "Popol and Kupa", "Barats", "Aulus", "Aamon", "Yin", "Julian", "Fredrinn", "Joy", "Nolan", "Suyou", "Lukas"]
+          [HERO_ROLES.JUNGLE]: ["Balmond", "Saber", "Alice", "Alucard", "Karina", "Bane", "Fanny", "Hayabusa", "Freya", "Natalia", "Sun", "Alpha", "Yi Sun-Shin", "Roger", "Harley", "Lancelot", "Helcurt", "Gusion", "Martis", "Leomord", "Hanzo", "Ling", "Dyrroth", "Baxia", "Popol and Kupa", "Barats", "Aulus", "Aamon", "Yin", "Julian", "Fredrinn", "Joy", "Nolan", "Suyou", "Lukas", "Hirara", "Sora", "Akai", "Zilong", "Benedetta", "Paquito", "Thamuz", "Chou", "X.Borg", "Hilda"]
         };
         const TIERS = ['S', 'A', 'B', 'C', 'D'];
         const TIER_WEIGHTS = { S: 10, A: 7, B: 5, C: 3, D: 1 };
@@ -126,6 +127,91 @@
                     callback(canvas.toDataURL('image/jpeg', 0.7));
                 };
             };
+        };
+
+        // --- JUNGLE EXTRAS (starter pack v2) ---
+        // Junglers added to the default list after the first release. A roster saved before
+        // they existed gets them appended once; removing one afterwards sticks.
+        const ADDED_JUNGLERS = ['Hirara', 'Sora', 'Akai', 'Zilong', 'Benedetta', 'Paquito', 'Thamuz', 'Chou', 'X.Borg', 'Hilda'];
+        const withAddedJunglers = (list) => {
+            try {
+                if (localStorage.getItem('jos_junglers_added_v2')) return list;
+                localStorage.setItem('jos_junglers_added_v2', '1');
+                if (!Array.isArray(list)) return list;
+                const next = [...list, ...ADDED_JUNGLERS.filter(n => !list.includes(n))];
+                localStorage.setItem('moba_jungler_list_v1', JSON.stringify(next));
+                return next;
+            } catch (e) { return list; }
+        };
+
+        // Static hero facts from starter-pack/build.py: Lord/Turtle securing (0-5, junglers rated
+        // with Retribution) and [frontline, damage, magic] for team-composition advice.
+        const HERO_PROFILES_URL = 'starter-pack/hero-profiles.json';
+        const loadHeroProfiles = () => fetch(HERO_PROFILES_URL, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
+        // What your teammates' picks lack. Needs at least 2 known teammates.
+        const teamNeeds = (allyNames, profiles) => {
+            if (!profiles) return null;
+            const allies = allyNames.map(n => profiles.hero[n]).filter(Boolean);
+            if (allies.length < 2) return null;
+            const front = allies.filter(p => p[0] >= 2).length;
+            const carries = allies.filter(p => p[1] >= 2).length;
+            const magic = allies.filter(p => p[2] && p[1] >= 2).length;
+            const physical = carries - magic;
+            const needs = [];
+            if (front === 0) needs.push('front');
+            // About half a team deals the damage: 1 of 2 known teammates, 2 of 3 or 4.
+            if (carries < Math.ceil(allies.length / 2)) needs.push('damage');
+            if (allies.length >= 3 && magic === 0 && physical >= 2) needs.push('magic');
+            return needs.length ? { needs, count: allies.length } : null;
+        };
+        const NEED_TEXT = { front: 'a frontline', damage: 'damage', magic: 'magic damage' };
+        // Points a jungler earns for covering those needs (one tier step in one matchup is 2-3 points).
+        const teamBonus = (jungler, team, profiles) => {
+            const p = team && profiles && (profiles.jungler[jungler] || profiles.hero[jungler]);
+            if (!p) return { bonus: 0, fills: [] };
+            const [front, dmg, magic] = p;
+            let bonus = 0;
+            const fills = [];
+            if (team.needs.includes('front') && front >= 1) { bonus += front >= 2 ? 3 : 1.5; fills.push(front >= 2 ? 'frontline' : 'some frontline'); }
+            if (team.needs.includes('damage') && dmg >= 2) { bonus += (dmg >= 3 ? 3 : 2) + (front >= 1 ? 1 : 0); fills.push(front >= 1 ? 'damage and can front' : 'damage'); }
+            if (team.needs.includes('magic') && magic && dmg >= 2) { bonus += 1.5; fills.push('magic damage'); }
+            return { bonus, fills };
+        };
+
+        // Lord and Turtle: the enemy's best securer against the junglers you're likely to pick.
+        const objectiveOf = (name, profiles) => {
+            const o = profiles && profiles.objective[name];
+            return o ? { secure: o[0], how: o[1] } : { secure: 0, how: '' };
+        };
+        const OBJECTIVE_MARGIN = 6;
+        const objectiveRanking = (rows, enemyNames, profiles, n = 5) => {
+            if (!profiles || !rows.length) return null;
+            let threat = null;
+            enemyNames.forEach(name => {
+                const o = objectiveOf(name, profiles);
+                if (o.secure && (!threat || o.secure > threat.secure)) threat = { name, ...o };
+            });
+            const entry = (r, rank) => {
+                const o = objectiveOf(r.name, profiles);
+                return { name: r.name, rank, total: r.score, ...o, edge: threat ? o.secure - threat.secure : null };
+            };
+            const list = rows.slice(0, n).map((r, i) => entry(r, i + 1));
+            list.sort((a, b) => b.secure - a.secure || a.rank - b.rank);
+            const first = list.find(x => x.rank === 1);
+            // Worth swapping to: secures better than your #1 and at least matches their best securer.
+            const better = (x) => x && first && x.secure > first.secure && (!threat || x.secure >= threat.secure);
+            const swap = better(list[0]) && list[0].name !== first.name ? list[0] : null;
+            // Nothing in the top n does it: look further down, at picks within about two tier
+            // steps (6 points) of your #1.
+            let reach = null;
+            rows.slice(n).forEach((r, i) => {
+                const x = entry(r, n + i + 1);
+                if (first.total - x.total <= OBJECTIVE_MARGIN && better(x) && (!swap || x.secure > swap.secure) && (!reach || x.secure > reach.secure)) reach = x;
+            });
+            // Their securer outclasses every close pick: fight for vision instead of a Retribution race.
+            const outclassed = !!threat && threat.secure >= 4 && !swap && !reach && first.secure < threat.secure;
+            return { threat, list, swap, reach, first, outclassed };
         };
 
         // --- COMPONENTS ---
@@ -227,6 +313,9 @@
         function App() {
             const [view, setView] = useState('draft'); 
             const [enemySlots, setEnemySlots] = useState([null, null, null, null, null]);
+            const [allySlots, setAllySlots] = useState([null, null, null, null]);
+            const [addTarget, setAddTarget] = useState('enemy');
+            const [profiles, setProfiles] = useState(null);
             const [selectedRoleFilter, setSelectedRoleFilter] = useState('All');
             
             // Editor State
@@ -257,9 +346,11 @@
                 const savedData = localStorage.getItem('moba_matchup_data_v1');
                 if (savedData) setMatchupData(JSON.parse(savedData));
                 const savedList = localStorage.getItem('moba_jungler_list_v1');
-                if (savedList) setJunglerList(JSON.parse(savedList));
+                const list = withAddedJunglers(savedList ? JSON.parse(savedList) : null);
+                if (list) setJunglerList(list);
                 const savedImages = localStorage.getItem('moba_custom_images_v1');
                 if (savedImages) setCustomImages(JSON.parse(savedImages));
+                loadHeroProfiles().then(setProfiles);
             }, []);
 
             const saveToStorage = (newData) => { setMatchupData(newData); localStorage.setItem('moba_matchup_data_v1', JSON.stringify(newData)); };
@@ -296,62 +387,86 @@
                 }
             };
 
+            const enemyNames = useMemo(() => enemySlots.filter(s => s && s.name !== 'Unpicked').map(s => s.name), [enemySlots]);
+            const allyNames = useMemo(() => allySlots.filter(Boolean).map(s => s.name), [allySlots]);
+            const team = useMemo(() => teamNeeds(allyNames, profiles), [allyNames, profiles]);
+
+            // Matchup points against each enemy pick, plus points for covering what your team lacks.
             const sortedJunglers = useMemo(() => {
-                const filledSlots = enemySlots.filter(s => s && s.name !== 'Unpicked');
-                if (filledSlots.length === 0) return [];
-                const scores = junglerList.map(junglerName => {
+                if (enemyNames.length === 0 && !team) return [];
+                const taken = new Set([...enemyNames, ...allyNames]);
+                const scores = junglerList.filter(j => !taken.has(j)).map(junglerName => {
                     let totalScore = 0; let matchupsKnown = 0;
                     const junglerMatchups = matchupData[junglerName] || {};
-                    filledSlots.forEach(enemy => {
-                        const match = junglerMatchups[enemy.name];
-                        if (match) { totalScore += TIER_WEIGHTS[match.tier]; matchupsKnown++; }
+                    enemyNames.forEach(enemy => {
+                        const match = junglerMatchups[enemy];
+                        if (match && TIER_WEIGHTS[match.tier] != null) { totalScore += TIER_WEIGHTS[match.tier]; matchupsKnown++; }
                         else { totalScore += TIER_WEIGHTS['B']; }
                     });
-                    return { name: junglerName, score: totalScore, matchupsKnown, data: junglerMatchups };
+                    const fit = teamBonus(junglerName, team, profiles);
+                    return { name: junglerName, score: totalScore + fit.bonus, base: totalScore, bonus: fit.bonus, fills: fit.fills, matchupsKnown, data: junglerMatchups };
                 });
                 scores.sort((a, b) => b.score - a.score);
                 return scores;
-            }, [enemySlots, matchupData, junglerList]);
+            }, [enemyNames, allyNames, team, profiles, matchupData, junglerList]);
 
+            const objectives = useMemo(() => objectiveRanking(sortedJunglers, enemyNames, profiles), [sortedJunglers, enemyNames, profiles]);
             const priorityPick = sortedJunglers.length > 0 ? sortedJunglers[0] : null;
-            const currentDisplayHero = viewedHero || priorityPick;
-            useEffect(() => { setViewedHero(null); }, [enemySlots]);
+            const currentDisplayHero = (viewedHero && sortedJunglers.find(j => j.name === viewedHero.name)) || priorityPick;
+            useEffect(() => { setViewedHero(null); }, [enemySlots, allySlots]);
+
+            // Tap to add (drag and drop doesn't work on a touch screen) and tap a slot to empty it.
+            const inDraft = (name) => enemySlots.some(s => s && s.name === name) || allySlots.some(s => s && s.name === name);
+            const addToDraft = (hero) => {
+                if (inDraft(hero.name)) return;
+                const slots = addTarget === 'ally' ? allySlots : enemySlots;
+                const at = slots.findIndex(s => !s);
+                if (at < 0) return;
+                const next = [...slots]; next[at] = hero;
+                (addTarget === 'ally' ? setAllySlots : setEnemySlots)(next);
+            };
+            const clearSlot = (side, idx) => {
+                const slots = side === 'ally' ? allySlots : enemySlots;
+                const next = [...slots]; next[idx] = null;
+                (side === 'ally' ? setAllySlots : setEnemySlots)(next);
+            };
 
             // Drag Handlers
             const handleDragStart = (e, hero, source, index = null) => {
                 e.dataTransfer.setData('hero', JSON.stringify(hero));
                 e.dataTransfer.setData('source', source);
+                e.dataTransfer.setData('side', source === 'ally_slot' ? 'ally' : 'enemy');
                 if (index !== null) e.dataTransfer.setData('slotIndex', index);
                 setIsDragging(true); setDraggingSource(source);
             };
             const handleDragEnd = () => { setIsDragging(false); setDraggingSource(null); };
             
-            const handleDropOnSlot = (e, index) => {
+            const handleDropOnSlot = (e, index, side = 'enemy') => {
                 e.preventDefault();
                 const heroData = e.dataTransfer.getData('hero');
                 const source = e.dataTransfer.getData('source');
-                if (source === 'slot') {
+                let enemy = [...enemySlots], ally = [...allySlots];
+                const target = side === 'ally' ? ally : enemy;
+                if (source === 'slot' || source === 'ally_slot') {
+                    const from = source === 'ally_slot' ? ally : enemy;
                     const oldIndex = parseInt(e.dataTransfer.getData('slotIndex'));
-                    const newSlots = [...enemySlots];
-                    const movedHero = newSlots[oldIndex];
-                    newSlots[oldIndex] = null; newSlots[index] = movedHero;
-                    setEnemySlots(newSlots);
+                    const moved = from[oldIndex];
+                    from[oldIndex] = null; target[index] = moved;
                 } else if (source.includes('pool')) {
-                    if (!heroData) return;
-                    const newSlots = [...enemySlots];
-                    newSlots[index] = JSON.parse(heroData);
-                    setEnemySlots(newSlots);
+                    if (!heroData) return handleDragEnd();
+                    const hero = JSON.parse(heroData);
+                    // One hero can only be in one slot.
+                    enemy = enemy.map(s => (s && s.name === hero.name ? null : s));
+                    ally = ally.map(s => (s && s.name === hero.name ? null : s));
+                    (side === 'ally' ? ally : enemy)[index] = hero;
                 }
+                setEnemySlots(enemy); setAllySlots(ally);
                 handleDragEnd();
             };
             const handleDropOnDraftPool = (e) => {
                 e.preventDefault();
-                if (e.dataTransfer.getData('source') === 'slot') {
-                    const index = parseInt(e.dataTransfer.getData('slotIndex'));
-                    const newSlots = [...enemySlots];
-                    newSlots[index] = null;
-                    setEnemySlots(newSlots);
-                }
+                const source = e.dataTransfer.getData('source');
+                if (source === 'slot' || source === 'ally_slot') clearSlot(source === 'ally_slot' ? 'ally' : 'enemy', parseInt(e.dataTransfer.getData('slotIndex')));
                 handleDragEnd();
             };
             const handleDropOnUnranked = (e) => {
@@ -494,10 +609,11 @@
                         {heroes.map(hero => {
                             let quickNote = null;
                             if (editorJungler) { quickNote = matchupData[editorJungler]?.[hero.name]?.quickNote; }
+                            const used = dragSource === 'draft_pool' && inDraft(hero.name);
                             return (
                                 <div key={hero.name} draggable onDragStart={(e) => handleDragStart(e, hero, dragSource)} onDragEnd={handleDragEnd}
                                     onClick={() => clickHandler ? clickHandler(hero) : null}
-                                    className={`cursor-grab active:cursor-grabbing rounded-xl bg-slate-800/50 p-2 border border-white/5 hover:bg-slate-700 transition-all ${activeQuickRankTier && view === 'editor' && dragSource === 'unranked_pool' ? 'ring-2 ring-yellow-400 bg-yellow-400/10' : ''}`}>
+                                    className={`cursor-grab active:cursor-grabbing rounded-xl bg-slate-800/50 p-2 border border-white/5 hover:bg-slate-700 transition-all ${used ? 'opacity-30' : ''} ${activeQuickRankTier && view === 'editor' && dragSource === 'unranked_pool' ? 'ring-2 ring-yellow-400 bg-yellow-400/10' : ''}`}>
                                     <HeroAvatar name={hero.name} role={hero.role} size="sm" showTooltip={true} quickNote={quickNote} onEditNote={view === 'editor' && editorJungler ? () => { setEditingQuickNoteHero(hero.name); setQuickNoteText(quickNote || ''); } : null} customImages={customImages} setTooltip={setTooltipState} />
                                     <div className="text-[10px] text-gray-400 text-center mt-1 truncate w-full">{hero.name}</div>
                                 </div>
@@ -527,7 +643,7 @@
                     <main className="flex-1 flex overflow-hidden relative">
                         {view === 'draft' && (
                             <>
-                                <div className={`w-[400px] bg-slate-900/50 border-r border-white/10 flex flex-col z-10 transition-colors duration-300 ${draggingSource === 'slot' ? 'bg-red-900/20 border-red-500/30' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={handleDropOnDraftPool}>
+                                <div className={`w-[400px] bg-slate-900/50 border-r border-white/10 flex flex-col z-10 transition-colors duration-300 ${draggingSource === 'slot' || draggingSource === 'ally_slot' ? 'bg-red-900/20 border-red-500/30' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={handleDropOnDraftPool}>
                                     <div className="p-5 border-b border-white/10">
                                         <h2 className="text-xs font-bold text-cyan-400 uppercase tracking-widest mb-4 flex items-center gap-2"><Icons.Search size={14}/> Hero Database</h2>
                                         <div className="flex flex-wrap gap-2 mb-4">
@@ -535,19 +651,27 @@
                                                 <button key={role} onClick={() => setSelectedRoleFilter(role)} className={`text-[10px] px-3 py-1.5 rounded border font-semibold transition-all ${selectedRoleFilter === role ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400' : 'border-white/10 text-gray-500 hover:border-white/30'}`}>{role === 'All' ? 'ALL' : role.split(' ')[0]}</button>
                                             ))}
                                         </div>
-                                        {draggingSource === 'slot' ? (<div className="w-full p-3 bg-red-500/20 border border-dashed border-red-400 rounded-lg flex items-center justify-center gap-3 animate-pulse"><Icons.Trash2 className="text-red-400" /><span className="text-xs text-red-300 font-bold uppercase">Drop here to remove</span></div>) : (<div className="w-full p-3 bg-slate-800 border border-dashed border-white/20 rounded-lg flex items-center gap-3 text-gray-500"><Icons.Info size={16} /><span className="text-xs font-medium">Drag Heroes to Slots</span></div>)}
+                                        {draggingSource === 'slot' || draggingSource === 'ally_slot' ? (<div className="w-full p-3 bg-red-500/20 border border-dashed border-red-400 rounded-lg flex items-center justify-center gap-3 animate-pulse"><Icons.Trash2 className="text-red-400" /><span className="text-xs text-red-300 font-bold uppercase">Drop here to remove</span></div>) : (
+                                            <div className="w-full p-2 bg-slate-800 border border-dashed border-white/20 rounded-lg flex items-center gap-2 text-gray-500">
+                                                <Icons.Info size={16} className="shrink-0 ml-1" /><span className="text-[11px] font-medium">Tap or drag heroes into</span>
+                                                <div className="ml-auto flex bg-slate-900 rounded p-0.5">
+                                                    <button onClick={() => setAddTarget('enemy')} className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${addTarget === 'enemy' ? 'bg-red-600 text-white' : 'text-gray-400'}`}>Enemy</button>
+                                                    <button onClick={() => setAddTarget('ally')} className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${addTarget === 'ally' ? 'bg-emerald-600 text-white' : 'text-gray-400'}`}>Your team</button>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
-                                    <div className="flex-1 overflow-hidden hover:overflow-y-auto scrollbar-hide">{renderHeroPool('draft_pool', selectedRoleFilter)}</div>
+                                    <div className="flex-1 overflow-hidden hover:overflow-y-auto scrollbar-hide">{renderHeroPool('draft_pool', selectedRoleFilter, addToDraft)}</div>
                                 </div>
                                 <div className="flex-1 p-10 overflow-y-auto bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] scrollbar-hide">
                                     <div className="mb-10">
                                         <div className="flex items-center justify-between mb-6">
                                             <h2 className="text-lg font-bold text-red-400 flex items-center gap-2"><Icons.Skull size={18} /> ENEMY LINEUP</h2>
-                                            <button onClick={() => setEnemySlots([null,null,null,null,null])} className="text-xs text-gray-500 hover:text-red-400 flex items-center gap-1 font-bold uppercase tracking-wide"><Icons.RotateCcw size={12} /> Clear All</button>
+                                            <button onClick={() => { setEnemySlots([null,null,null,null,null]); setAllySlots([null,null,null,null]); }} className="text-xs text-gray-500 hover:text-red-400 flex items-center gap-1 font-bold uppercase tracking-wide"><Icons.RotateCcw size={12} /> Clear All</button>
                                         </div>
                                         <div className="grid grid-cols-5 gap-6">
                                             {enemySlots.map((hero, idx) => (
-                                                <div key={idx} draggable={hero !== null} onDragStart={(e) => handleDragStart(e, hero, 'slot', idx)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnSlot(e, idx)}
+                                                <div key={idx} draggable={hero !== null} onDragStart={(e) => handleDragStart(e, hero, 'slot', idx)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnSlot(e, idx)} onClick={() => (hero ? clearSlot('enemy', idx) : setAddTarget('enemy'))} title={hero ? 'Tap to remove' : ''}
                                                     className={`aspect-[3/4] relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center group cursor-pointer ${hero && hero.name !== 'Unpicked' ? 'bg-slate-800 border-red-500/50 shadow-[0_0_15px_rgba(239,68,68,0.2)] hover:border-red-400' : 'bg-slate-900/40 border-white/5 border-dashed hover:border-white/20'}`}>
                                                     {hero ? (
                                                         <>
@@ -559,6 +683,31 @@
                                             ))}
                                         </div>
                                     </div>
+                                    <div className="mb-10">
+                                        <h2 className="text-lg font-bold text-emerald-400 flex items-center gap-2 mb-4"><Icons.Shield size={18} /> YOUR TEAM</h2>
+                                        <div className="grid grid-cols-5 gap-6">
+                                            {allySlots.map((hero, idx) => (
+                                                <div key={idx} draggable={hero !== null} onDragStart={(e) => handleDragStart(e, hero, 'ally_slot', idx)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnSlot(e, idx, 'ally')} onClick={() => (hero ? clearSlot('ally', idx) : setAddTarget('ally'))} title={hero ? 'Tap to remove' : ''}
+                                                    className={`aspect-square relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center cursor-pointer ${hero ? 'bg-slate-800 border-emerald-500/50 hover:border-emerald-400' : `bg-slate-900/40 border-dashed hover:border-white/20 ${addTarget === 'ally' ? 'border-emerald-500/40' : 'border-white/5'}`}`}>
+                                                    {hero ? (
+                                                        <>
+                                                            <HeroAvatar name={hero.name} role={hero.role} size="md" showTooltip={true} customImages={customImages} setTooltip={setTooltipState} />
+                                                            <div className="mt-2 text-xs font-bold text-white text-center truncate w-full px-1">{hero.name}</div>
+                                                        </>
+                                                    ) : (<span className="text-3xl font-thin text-white/10">+</span>)}
+                                                </div>
+                                            ))}
+                                            <div className="aspect-square rounded-xl border-2 border-dashed border-cyan-500/30 flex flex-col items-center justify-center text-center">
+                                                <span className="text-[10px] font-bold uppercase tracking-widest text-cyan-400">You</span>
+                                                <span className="text-xs text-gray-400 mt-1 px-1 truncate w-full">{priorityPick ? priorityPick.name : 'Jungle'}</span>
+                                            </div>
+                                        </div>
+                                        <div className="mt-3 text-xs">
+                                            {team ? (<span className="text-amber-300 font-medium">Your team lacks {team.needs.map(n => NEED_TEXT[n]).join(' and ')}. Junglers that bring it get extra points.</span>)
+                                                : allyNames.length >= 2 && profiles ? (<span className="text-emerald-300/80">Your team looks balanced: frontline and damage are covered.</span>)
+                                                : (<span className="text-gray-500">Add 2 or more teammates to see what your team lacks (frontline, damage, magic damage).</span>)}
+                                        </div>
+                                    </div>
                                     <div className="glass-panel rounded-2xl p-8 relative overflow-hidden">
                                         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-500"></div>
                                         {currentDisplayHero ? (
@@ -567,12 +716,13 @@
                                                     <div className="flex items-center gap-2 text-cyan-400 mb-2"><Icons.Crown size={18} /><span className="text-xs font-bold uppercase tracking-widest">{viewedHero ? 'Alternative Option' : 'Recommended Priority'}</span></div>
                                                     <h1 className="text-5xl font-black text-white mb-4 tracking-tight">{currentDisplayHero.name}</h1>
                                                     <div className="grid grid-cols-2 gap-4 mb-6">
-                                                        <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Score</div><div className="text-2xl font-mono font-bold text-cyan-400">{currentDisplayHero.score}</div></div>
+                                                        <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Score</div><div className="text-2xl font-mono font-bold text-cyan-400">{currentDisplayHero.score}</div>{currentDisplayHero.bonus > 0 && <div className="text-[10px] text-gray-400 mt-0.5">matchups {currentDisplayHero.base} + team fit {currentDisplayHero.bonus}</div>}</div>
                                                         <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Confidence</div><div className="text-2xl font-mono font-bold text-green-400">{Math.min(99, 50 + currentDisplayHero.matchupsKnown * 5)}%</div></div>
                                                     </div>
+                                                    {currentDisplayHero.fills && currentDisplayHero.fills.length > 0 && <div className="flex flex-wrap gap-2 mb-3">{currentDisplayHero.fills.map(f => <span key={f} className="text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">Team fit: brings {f}</span>)}</div>}
                                                     {viewedHero && <button onClick={() => setViewedHero(null)} className="text-xs text-cyan-400 hover:underline mb-2 block">&larr; Return to #1 Pick</button>}
                                                     <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-                                                        {enemySlots.filter(e => e && e.name !== 'Unpicked').map(enemy => {
+                                                        {currentDisplayHero.data && enemySlots.filter(e => e && e.name !== 'Unpicked').map(enemy => {
                                                             const m = currentDisplayHero.data[enemy.name] || { tier: 'B' };
                                                             const qNote = m.quickNote;
                                                             return (
@@ -589,6 +739,43 @@
                                             </div>
                                         ) : (<div className="flex flex-col items-center justify-center py-12 text-gray-500"><Icons.Target size={24} className="mb-4 opacity-50"/><div className="text-sm font-bold uppercase tracking-widest">Awaiting Enemy Data...</div></div>)}
                                     </div>
+                                    {objectives && (
+                                        <div className="glass-panel rounded-2xl p-6 mt-6 relative overflow-hidden">
+                                            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 via-orange-500 to-purple-500"></div>
+                                            <div className="flex items-center justify-between mb-1">
+                                                <h2 className="text-sm font-bold text-amber-300 uppercase tracking-widest flex items-center gap-2"><Icons.Crown size={16} /> Lord &amp; Turtle</h2>
+                                                <span className="text-[10px] text-gray-500">Retribution: 520 + 80 per level true damage</span>
+                                            </div>
+                                            <p className="text-xs text-gray-400 mb-4">How well your top 5 picks secure (or steal) objectives with Retribution and their skills, out of 5.{objectives.threat ? '' : ' No enemy pick is a known objective threat yet.'}</p>
+                                            {objectives.threat && (
+                                                <div className="flex items-center gap-3 mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30">
+                                                    <HeroAvatar name={objectives.threat.name} role={HERO_ROLES.JUNGLE} size="sm" showTooltip={false} customImages={customImages} setTooltip={setTooltipState} />
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="text-xs text-red-300 font-bold">Their best securer: {objectives.threat.name} <span className="font-mono">{objectives.threat.secure}/5</span></div>
+                                                        <div className="text-[11px] text-gray-400 truncate">{objectives.threat.how}</div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                            <div className="space-y-2">
+                                                {objectives.list.map(o => (
+                                                    <div key={o.name} onClick={() => setViewedHero(sortedJunglers.find(j => j.name === o.name))} className={`flex items-center gap-3 p-2 rounded-lg border cursor-pointer hover:bg-white/5 ${objectives.swap && objectives.swap.name === o.name ? 'border-amber-400/60 bg-amber-500/10' : 'border-white/5 bg-black/20'}`}>
+                                                        <span className="text-[10px] font-mono text-gray-500 w-6">#{o.rank}</span>
+                                                        <span className="text-sm font-bold text-white w-24 truncate">{o.name}</span>
+                                                        <span className="flex gap-0.5">{[1,2,3,4,5].map(i => <span key={i} className={`w-2.5 h-2.5 rounded-sm ${i <= o.secure ? 'bg-amber-400' : 'bg-white/10'}`}></span>)}</span>
+                                                        <span className="text-[11px] text-gray-400 flex-1 truncate">{o.how || 'No special objective tools'}</span>
+                                                        {o.edge != null && <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${o.edge > 0 ? 'bg-emerald-500/20 text-emerald-300' : o.edge < 0 ? 'bg-red-500/20 text-red-300' : 'bg-white/10 text-gray-300'}`}>{o.edge > 0 ? `+${o.edge}` : o.edge} vs {objectives.threat.name}</span>}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            {[objectives.swap, objectives.reach].filter(Boolean).map(alt => {
+                                                const first = objectives.first;
+                                                const cost = Math.round((first.total - alt.total) * 10) / 10;
+                                                const vs = objectives.threat ? (alt.secure > objectives.threat.secure ? ` and beats ${objectives.threat.name}` : ` and matches ${objectives.threat.name}`) : '';
+                                                return <div key={alt.name} onClick={() => setViewedHero(sortedJunglers.find(j => j.name === alt.name))} className="mt-3 text-xs text-amber-200 leading-relaxed cursor-pointer"><b>Objective pick:</b> {alt.name} (#{alt.rank}, {alt.secure}/5{alt.how ? `: ${alt.how}` : ''}) secures better than {first.name}{vs}. If Lord and Turtle fights will decide this game, it costs {cost > 0 ? `${cost} points of matchup score` : 'nothing in matchups'}.</div>;
+                                            })}
+                                            {objectives.outclassed && <div className="mt-3 text-xs text-red-200 leading-relaxed">None of your close picks out-secures {objectives.threat.name} with Retribution. Take vision of the pit before it spawns, keep crowd control ready for when they start it, and trade objectives on the other side of the map instead of racing them.</div>}
+                                        </div>
+                                    )}
                                 </div>
                             </>
                         )}
@@ -691,7 +878,7 @@
                                             <div className="text-emerald-400 shrink-0"><Icons.Database size={40}/></div>
                                             <div className="flex-1">
                                                 <h3 className="text-lg font-bold text-white mb-1">Starter Pack</h3>
-                                                <p className="text-xs text-gray-400">Research-based S–D tiers for all 35 junglers against every hero, with a quick note and the reason for each (dash stoppers, lockdown, anti-heal, burst, kiting and more). It only fills matchups you haven't ranked; your own tiers stay as they are.</p>
+                                                <p className="text-xs text-gray-400">Research-based S–D tiers for all 45 junglers against every hero, with a quick note and the reason for each (dash stoppers, lockdown, anti-heal, burst, kiting, invisible heroes, cancelling channels, punishing divers and more). It only fills matchups you haven't ranked; your own tiers stay as they are.</p>
                                             </div>
                                             <button onClick={loadStarterPack} disabled={starterBusy} className="w-full md:w-auto px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-sm shadow-lg transition-all whitespace-nowrap">{starterBusy ? 'Loading…' : 'Load Starter Pack'}</button>
                                         </div>

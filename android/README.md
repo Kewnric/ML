@@ -15,7 +15,7 @@ matchup database, without leaving the game.
 - Bring your data over: on the web version open **Data Hub → Export Full Data**, then in the app use
   **Data Hub → Restore Database** and pick that file. (Or rank matchups directly in the app's **Database** tab.)
 - No matchups yet, or only some? **Data Hub → Load Starter Pack** fills every matchup you haven't ranked with
-  research-based tiers for all 35 junglers (see `starter-pack/README.md`). Your own rankings are kept.
+  research-based tiers for all 45 junglers (see `starter-pack/README.md`). Your own rankings are kept.
 - Tap **▶ Game overlay** (bottom-right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
@@ -42,6 +42,10 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
 - Tap the bubble for the full panel:
   - **Pick this jungler**: your best available jungler vs the enemy lineup, scored exactly like the Draft Lab
     (S=10 … D=1 per enemy, unranked = B). Banned or already-picked junglers are skipped. Tap it for your matchup notes.
+    Once 2 or more teammates are in, junglers that bring what your team lacks (frontline, damage, magic damage)
+    get extra points, shown as **Team fit**.
+  - **Lord & Turtle**: how well your top 5 picks secure objectives with Retribution and their skills, against
+    the enemy's best securer, with a swap suggestion when another close pick secures better.
   - **Enemy picks / Bans / Your team**: what's on screen right now. Tap any tile to correct it. **+ Add** adds a
     hero by hand (e.g. without screen capture).
 - It reads the screen about every 0.7 s while the draft is showing and only every 2 s otherwise, with screen

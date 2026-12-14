@@ -13,10 +13,12 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heroes import DEFAULT_MECH, ENEMY, JUNGLER, JUNGLER_INFO, LOW_CONFIDENCE, MECH, MELEE  # noqa: E402
+from heroes import DEFAULT_MECH, ENEMY, JUNGLER, JUNGLER_INFO, LOW_CONFIDENCE, MAGIC, MECH, MELEE, OBJECTIVE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "jungleros-starter-pack.json")
+PROFILES = os.path.join(HERE, "hero-profiles.json")
+PACK_VERSION = 2
 
 # Points needed for each tier (the app scores S=10 A=7 B=5 C=3 D=1).
 CUTS = [("S", 3.0), ("A", 1.2), ("B", -1.2), ("C", -3.5)]  # below the last cut: D
@@ -298,6 +300,47 @@ def reasons(j, e):
             f"{e}: {ml}, which undoes {j}'s damage from range.",
             f"Poke when {e} is away or the heal is on cooldown; buy anti-heal.")
 
+    # 25. Stealth and untargetable windows vs point-and-click and area skills
+    hide = max(g(E, "stealth"), g(E, "untarget"))
+    if hide:
+        if g(J, "pclick"):
+            add("Hidden", -0.3 * J["pclick"] * hide,
+                "Dodges your targeted skills",
+                f"{e} goes stealthed or untargetable, so {j}'s point-and-click skills miss or have to wait.",
+                f"Hold {jpclick} until {e} is visible and targetable again.")
+        if g(J, "aoe"):
+            add("Area vs hidden", 0.25 * J["aoe"] * hide,
+                "Area skills hit them hidden",
+                f"{j}'s area damage still hits {e} while it is stealthed or untargetable.")
+
+    # 26. Gloo's ultimate attaches to you
+    if g(E, "attach"):
+        ms, ml = mech(e, "attach")
+        if g(J, "dash") >= 2 or g(J, "gap") >= 3:
+            add("Drag to turret", 0.4 * E["attach"],
+                "Drag Gloo under your turret",
+                f"{e}: {ml}. {j}'s {jdash} can carry him under your turret, where he takes the damage.")
+        if g(J, "tank") + g(J, "sus") >= 3:
+            add("Out-sustain", 0.35 * E["attach"],
+                "Out-sustain Gloo's ult",
+                f"{e}: {ml}. {j} is durable enough to outlast it and fight back.")
+        elif g(J, "squishy") >= 2 and g(J, "dash") < 2:
+            add("Attached", -0.4 * E["attach"], ms,
+                f"{e}: {ml}, and {j} can neither escape nor outlast it.",
+                "Keep Purify, or stay near a teammate who can peel.")
+
+    # 27. Cancel a channel
+    if g(J, "interrupt") and g(E, "channel"):
+        add("Cancel", 0.35 * J["interrupt"] * E["channel"],
+            "You can cancel their channel",
+            f"{e}'s key skill is a channel or charge, and {j}'s instant crowd control cancels it.")
+
+    # 28. Punish divers
+    if g(J, "punish") and g(E, "dive"):
+        add("Punish dive", 0.35 * J["punish"] * E["dive"],
+            "Punish their dash in",
+            f"{e} has to dash into your team, and {j}'s counter-engage turns that dive against it.")
+
     # 20. Hanzo's body
     if g(J, "body") and g(E, "slip") >= 3 and g(E, "burst") >= 3:
         add("Body exposed", -1.0,
@@ -412,7 +455,7 @@ def main():
     pack = {
         "app": "JunglerOS",
         "starterPack": True,
-        "version": 1,
+        "version": PACK_VERSION,
         "createdAt": "2026-12-14",
         "note": "Starter matchups for every jungler in the app. Loading it fills only matchups you haven't ranked.",
         "junglerList": junglers,
@@ -434,6 +477,34 @@ def main():
     with open(OUT, "w") as f:
         json.dump(pack, f, ensure_ascii=False, separators=(",", ":"))
     print("wrote", OUT, os.path.getsize(OUT), "bytes")
+    with open(PROFILES, "w") as f:
+        json.dump(profiles(junglers), f, ensure_ascii=False, separators=(",", ":"))
+    print("wrote", PROFILES, os.path.getsize(PROFILES), "bytes")
+
+
+def damage(t):
+    """0-3: how much damage the hero brings to a team fight. Burst counts as it is; steady
+    damage (basic-attack carries, tank shredders, duelists, kiting casters) counts as 2."""
+    steady = 2 if (t.get("basic", 0) >= 3 or t.get("antitank", 0) >= 2 or t.get("duel", 0) >= 3
+                   or (t.get("caster", 0) >= 2 and t.get("aoe", 0) >= 2)
+                   or (t.get("kite", 0) >= 2 and t.get("squishy", 0) >= 2)) else 1 if t.get("duel", 0) >= 2 else 0
+    extra = 1 if t.get("antitank", 0) >= 2 or t.get("late", 0) >= 3 else 0
+    return min(3, max(t.get("burst", 0), steady) + extra)
+
+
+def profiles(junglers):
+    """Static facts the app reads beside the matchup tiers: Lord/Turtle securing, and
+    frontline / damage / magic for team-composition advice.
+    hero: [front 0-3, damage 0-3, magic 0/1] as the hero usually plays;
+    jungler: the same for the hero played in the jungle."""
+    return {
+        "app": "JunglerOS",
+        "version": PACK_VERSION,
+        "objective": {h: [v[0], v[1]] for h, v in OBJECTIVE.items() if v[0] > 0},
+        "hero": {h: [t.get("tank", 0), damage(t), 1 if h in MAGIC else 0] for h, t in ENEMY.items()},
+        "jungler": {j: [JUNGLER[j].get("tank", 0), damage(JUNGLER[j]), 1 if j in MAGIC else 0] for j in junglers},
+        "junglerList": junglers,
+    }
 
 
 if __name__ == "__main__":

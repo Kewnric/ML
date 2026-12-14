@@ -80,9 +80,12 @@ write('shared.js', sharedJs);
 write('overlay.js', overlayJs);
 write('android-shim.js', fs.readFileSync(path.join(here, 'android-shim.js'), 'utf8'));
 write('vision.js', fs.readFileSync(path.join(here, 'vision.js'), 'utf8'));
-// Starter pack: research-based matchup tiers the Data Hub can load (starter-pack/build.py makes it).
+// Starter pack: research-based matchup tiers the Data Hub can load, plus the hero profiles behind the
+// Lord & Turtle ranking and team-fit points (starter-pack/build.py makes both).
 fs.mkdirSync(path.join(outDir, 'starter-pack'), { recursive: true });
-fs.copyFileSync(path.join(repoRoot, 'starter-pack', 'jungleros-starter-pack.json'), path.join(outDir, 'starter-pack', 'jungleros-starter-pack.json'));
+for (const f of ['jungleros-starter-pack.json', 'hero-profiles.json']) {
+  fs.copyFileSync(path.join(repoRoot, 'starter-pack', f), path.join(outDir, 'starter-pack', f));
+}
 // Build stamp, shown in the overlay's settings (CI sets GITHUB_RUN_NUMBER / GITHUB_SHA).
 const buildInfo = {
   version: Number(process.env.GITHUB_RUN_NUMBER) || 0,

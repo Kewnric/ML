@@ -1,7 +1,8 @@
 /* JunglerOS in-game overlay: the floating panel shown over Mobile Legends.
  *
  * Globals from shared.js (sliced out of ../../index.html at build time):
- *   Icon, Icons, HERO_ROLES, RAW_HERO_DATA, TIERS, TIER_WEIGHTS, TIER_COLORS, ALL_HEROES
+ *   Icon, Icons, HERO_ROLES, RAW_HERO_DATA, TIERS, TIER_WEIGHTS, TIER_COLORS, ALL_HEROES,
+ *   withAddedJunglers, loadHeroProfiles, teamNeeds, teamBonus, NEED_TEXT, objectiveRanking
  * and window.JOSVision from vision.js (recognises heroes by their picture).
  *
  * The Android side (OverlayService.kt) exposes `window.Overlay` and sends screen images
@@ -68,7 +69,7 @@ const readJSON = (key, fallback) => {
     }
 };
 const loadData = () => {
-    const list = readJSON(KEYS.junglers, null);
+    const list = withAddedJunglers(readJSON(KEYS.junglers, null));
     return {
         matchupData: readJSON(KEYS.matchup, {}) || {},
         junglerList: Array.isArray(list) && list.length ? list : RAW_HERO_DATA[HERO_ROLES.JUNGLE],
@@ -107,9 +108,11 @@ const isHero = (label) => !!label && label !== V.EMPTY && label !== V.UNKNOWN;
 const normKey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
 // ------------------------------------------------------------------ recommendations
-// Same scoring as the Draft Lab: sum of tier weights vs each enemy, unknown matchup = B.
-const recommend = (draft, data) => {
+// Same scoring as the Draft Lab: sum of tier weights vs each enemy, unknown matchup = B,
+// plus points for covering what your team lacks (hero-profiles.json, when it has loaded).
+const recommend = (draft, data, profiles = null) => {
     const enemies = draft.enemy.map((e) => e.name);
+    const team = teamNeeds(draft.ally.map((a) => a.name), profiles);
     const takenBy = {};
     ZONES.forEach((z) => draft[z].forEach((e) => { takenBy[e.name] = takenBy[e.name] || z; }));
     const pool = data.junglerList.filter((n) => !takenBy[n]);
@@ -117,6 +120,7 @@ const recommend = (draft, data) => {
     const blind = enemies.length === 0;
     const rows = pool.map((name) => {
         const mu = data.matchupData[name] || {};
+        const fit = teamBonus(name, team, profiles);
         if (!blind) {
             let score = 0;
             let known = 0;
@@ -127,15 +131,15 @@ const recommend = (draft, data) => {
                 score += TIER_WEIGHTS[tier];
                 return { enemy: en, tier, known: !!m, note: m && m.quickNote, comment: m && m.comment };
             });
-            return { name, score, known, vs, conf: Math.min(99, 50 + known * 5) };
+            return { name, score: score + fit.bonus, base: score, bonus: fit.bonus, fills: fit.fills, known, vs, conf: Math.min(99, 50 + known * 5) };
         }
-        // Blind pick: average tier across every ranked matchup.
+        // Blind pick: average tier across every ranked matchup (team fit scaled to that average).
         const ranked = Object.values(mu).filter((m) => TIER_WEIGHTS[m.tier]);
         const avg = ranked.length ? ranked.reduce((acc, m) => acc + TIER_WEIGHTS[m.tier], 0) / ranked.length : 0;
-        return { name, score: Math.round(avg * 10) / 10, known: ranked.length, vs: [], conf: null };
+        return { name, score: Math.round((avg + fit.bonus / 5) * 10) / 10, bonus: fit.bonus, fills: fit.fills, known: ranked.length, vs: [], conf: null };
     });
     rows.sort((a, b) => b.score - a.score || b.known - a.known || a.name.localeCompare(b.name));
-    return { rows, blind, unavailable, enemies };
+    return { rows, blind, unavailable, enemies, team, objectives: objectiveRanking(rows, enemies, profiles) };
 };
 
 const badgeText = (recs, draft, unknownEnemies, hasData) => {
@@ -243,6 +247,46 @@ const ManualChips = ({ names, zone, images, onRemove }) => names.length > 0 && (
     </div>
 );
 
+// ------------------------------------------------------------------ Lord & Turtle
+const Pips = ({ n }) => (
+    <span className="flex gap-px">{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-1.5 h-1.5 rounded-sm ${i <= n ? 'bg-amber-400' : 'bg-white/15'}`} />)}</span>
+);
+
+/** Who secures Lord and Turtle better: your top 5 picks against the enemy's best securer. */
+function ObjectiveBlock({ obj, images, onDetail }) {
+    if (!obj || !obj.list.length) return null;
+    const first = obj.first;
+    const alts = [obj.swap, obj.reach].filter(Boolean);
+    return (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-1.5">
+            <div className="flex items-center justify-between">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-amber-300 flex items-center gap-1"><Icons.Crown size={10} /> Lord &amp; Turtle</span>
+                {obj.threat && <span className="text-[9px] text-red-300 flex items-center gap-1">Theirs: {obj.threat.name} <Pips n={obj.threat.secure} /></span>}
+            </div>
+            <div className="mt-1 space-y-0.5">
+                {obj.list.map((o) => (
+                    <button key={o.name} onClick={() => onDetail(o.name)} className={`w-full flex items-center gap-1 rounded px-1 py-0.5 text-left active:bg-slate-700 ${obj.swap && obj.swap.name === o.name ? 'bg-amber-500/15' : ''}`}>
+                        <span className="text-[9px] font-mono text-gray-500 w-4">{o.rank}.</span>
+                        <Avatar name={o.name} size={16} images={images} />
+                        <span className="text-[10px] text-white w-16 truncate">{o.name}</span>
+                        <Pips n={o.secure} />
+                        <span className="flex-1 text-[9px] text-gray-400 truncate">{o.how}</span>
+                        {o.edge != null && <span className={`text-[9px] font-bold ${o.edge > 0 ? 'text-emerald-300' : o.edge < 0 ? 'text-red-300' : 'text-gray-400'}`}>{o.edge > 0 ? `+${o.edge}` : o.edge}</span>}
+                    </button>
+                ))}
+            </div>
+            {alts.map((alt) => (
+                <button key={alt.name} onClick={() => onDetail(alt.name)} className="w-full text-left text-[10px] text-amber-200 mt-1 leading-snug">
+                    <b>{alt.name}</b> (#{alt.rank}, {alt.secure}/5) secures objectives better than {first.name}{obj.threat ? (alt.secure > obj.threat.secure ? ` and beats ${obj.threat.name}` : ` and matches ${obj.threat.name}`) : ''}. Worth the swap if Lord fights decide the game.
+                </button>
+            ))}
+            {obj.outclassed && (
+                <div className="text-[10px] text-red-200 mt-1 leading-snug">No close pick out-secures {obj.threat.name}. Ward the pit, save CC for their Retribution and trade objectives elsewhere.</div>
+            )}
+        </div>
+    );
+}
+
 // ------------------------------------------------------------------ main view
 function MainView({ draft, recs, data, images, hasData, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
     const top = recs.rows[0];
@@ -288,6 +332,9 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                     {top.vs.filter((v) => v.note).map((v) => (
                         <div key={`n${v.enemy}`} className="text-[10px] text-yellow-300 italic mt-1 leading-tight">vs {v.enemy}: &ldquo;{v.note}&rdquo;</div>
                     ))}
+                    {top.fills && top.fills.length > 0 && (
+                        <div className="text-[10px] text-amber-300 mt-1 leading-tight">Team fit +{top.bonus}: brings {top.fills.join(', ')}</div>
+                    )}
                 </button>
             ) : (
                 <div className="rounded-xl border border-white/10 p-3 text-center text-gray-500 text-[10px]">Every jungler in your roster is banned or picked.</div>
@@ -349,6 +396,12 @@ function MainView({ draft, recs, data, images, hasData, slots, capture, scan, un
                 )}
                 <ManualChips names={draft.manual.ally} zone="ally" images={images} onRemove={onRemoveManual} />
             </div>
+
+            {recs.team && (
+                <div className="text-[10px] text-amber-300 leading-snug">Your team lacks {recs.team.needs.map((n) => NEED_TEXT[n]).join(' and ')}, so picks that bring it score higher.</div>
+            )}
+
+            {hasData && <ObjectiveBlock obj={recs.objectives} images={images} onDetail={onDetail} />}
 
             {recs.unavailable.length > 0 && (
                 <div className="text-[9px] text-gray-500 leading-snug">
@@ -487,8 +540,10 @@ function TeachView({ slot, data, images, suggestions, taken, progress, onTeach, 
 }
 
 // ------------------------------------------------------------------ matchup detail
-function DetailView({ name, recs, data, images, onBack }) {
+function DetailView({ name, recs, data, images, profiles, onBack }) {
     const row = recs.rows.find((r) => r.name === name);
+    const obj = profiles && profiles.objective[name];
+    const threat = recs.objectives && recs.objectives.threat;
     const mu = data.matchupData[name] || {};
     const vs = row && row.vs.length ? row.vs : Object.entries(mu).map(([enemy, m]) => ({ enemy, tier: m.tier, known: true, note: m.quickNote, comment: m.comment }));
     return (
@@ -499,8 +554,15 @@ function DetailView({ name, recs, data, images, onBack }) {
                 <div>
                     <div className="text-lg font-black text-white leading-tight">{name}</div>
                     {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Avg tier' : 'Score'} <span className="text-cyan-400 font-mono">{row.score}</span>{row.conf != null && <> · {row.conf}% confidence</>}</div>}
+                    {row && row.bonus > 0 && <div className="text-[10px] text-amber-300">Team fit +{row.bonus}: brings {row.fills.join(', ')}</div>}
                 </div>
             </div>
+            {profiles && (
+                <div className="rounded-lg bg-amber-500/5 border border-amber-500/30 p-1.5 text-[10px]">
+                    <div className="flex items-center gap-1.5"><span className="text-amber-300 font-bold uppercase tracking-wide text-[9px]">Lord &amp; Turtle</span><Pips n={obj ? obj[0] : 0} /><span className="text-gray-400">{obj ? obj[0] : 0}/5</span></div>
+                    <div className="text-gray-300 mt-0.5">{obj ? obj[1] : 'No special tools for objectives'}{threat && threat.name !== name ? ` · theirs: ${threat.name} ${threat.secure}/5` : ''}</div>
+                </div>
+            )}
             {vs.length === 0 && <div className="text-[10px] text-gray-500">No matchups ranked for {name} yet.</div>}
             {vs.map((v) => (
                 <div key={v.enemy} className="rounded-lg bg-slate-800/70 border border-white/5 p-1.5">
@@ -688,6 +750,7 @@ function OverlayApp() {
     const [teachId, setTeachId] = useState(null);
     const [detail, setDetail] = useState(null);
     const [active, setActive] = useState(false);
+    const [profiles, setProfiles] = useState(null);
     const busy = useRef(false);
     const lastVisibleAt = useRef(0);
     const slotsKey = useRef('');
@@ -711,7 +774,8 @@ function OverlayApp() {
         };
     }, [slots, manual]);
     const unknownEnemies = slots.filter((s) => s.group === 'pickE' && s.label === V.UNKNOWN && !s.covered).length;
-    const recs = useMemo(() => recommend(draft, data), [draft, data]);
+    const recs = useMemo(() => recommend(draft, data, profiles), [draft, data, profiles]);
+    useEffect(() => { loadHeroProfiles().then(setProfiles); }, []);
     const hasData = Object.keys(data.matchupData).length > 0;
 
     useEffect(() => { localStorage.setItem(KEYS.settings, JSON.stringify(settings)); }, [settings]);
@@ -865,7 +929,7 @@ function OverlayApp() {
                 )}
                 {view === 'add' && <AddView target={addTarget} setTarget={setAddTarget} draft={draft} data={data} images={images} onAdd={addManual} onDone={() => setView('main')} />}
                 {view === 'teach' && <TeachView slot={teachSlot} data={data} images={images} suggestions={teachSuggestions} taken={teachTaken} progress={teachProgress} onTeach={teach} onSkip={skipTeach} onBack={() => setView('main')} />}
-                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} onBack={() => setView('main')} />}
+                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} profiles={profiles} onBack={() => setView('main')} />}
                 {view === 'settings' && (
                     <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} onLearned={() => setView('learned')} onBack={() => setView('main')} />
                 )}

@@ -1,7 +1,7 @@
 # JunglerOS starter pack
 
-`jungleros-starter-pack.json` ranks all 35 junglers in the app against every other hero
-(4,480 matchups) from S (great pick) to D (bad pick). Each matchup has a quick note (30
+`jungleros-starter-pack.json` ranks all 45 junglers in the app against every other hero
+(5,940 matchups) from S (great pick) to D (bad pick). Each matchup has a quick note (30
 characters max, the app's limit) and, unless it's an even matchup, a comment with the reasons
 and a tip.
 
@@ -16,7 +16,7 @@ and a tip.
 
 ## How the tiers are made
 
-Nothing here comes from win-rate statistics. Each tier is the sum of 25 scoring rules, each
+Nothing here comes from win-rate statistics. Each tier is the sum of 29 scoring rules, each
 one game mechanic, in `build.py`:
 
 | Rule | What it checks |
@@ -43,6 +43,10 @@ one game mechanic, in `build.py`:
 | Cleanse | Diggie's ultimate against junglers that win with crowd control |
 | Body exposed | heroes fast enough to reach Hanzo's body during his ultimate |
 | Poke healed | Estes, Floryn, Angela and other healers against poke junglers (Bane, Yi Sun-Shin, Popol and Kupa) |
+| Hidden / Area vs hidden | invisible or untargetable heroes (Natalia, Lesley, Miya's ultimate, Aamon, Lancelot, Benedetta and others) against point-and-click junglers; area damage still hits them |
+| Gloo attached / Drag to turret / Out-sustain | Gloo's ultimate sticks to you for up to 9 s and passes 80% of his damage taken to you (turret damage excepted): squishy junglers without a dash suffer, dashers drag him under a turret, tanks out-sustain him |
+| Cancel | junglers with interrupts (Saber, Chou, Akai, Barats, Yin and others) against channelled skills (Odette, Franco, Pharsa, Yve, Gord, Badang and others) |
+| Punish dive | Akai, Chou, Fredrinn and other punishers against heroes that dash into your team (Lancelot, Benedetta, Fanny, Joy, Hirara and others) |
 
 The ratings each rule reads are in `heroes.py`: 0–3 per mechanic for every enemy hero and
 every jungler, with the skill names used in the notes.
@@ -52,15 +56,31 @@ matchups are all close to even gets its spread widened (up to 1.6×) so its list
 top and a bottom. Each jungler has at most 16 S; its best 3 are S and its worst 3 are D when
 the scores are clear enough.
 
-Newer heroes (Suyou, Lukas, Zetian, Zhuxin, Kalea, Chip, Nolan, Cici, Ixia, Novaria, Arlott)
-are rated from their published skill descriptions rather than long play history. Their
-comments say so.
+Newer and reworked heroes (Hirara, Sora, Obsidia, Marcel, Masha, Popol and Kupa, Suyou, Lukas,
+Zetian, Zhuxin, Kalea, Chip, Nolan, Cici, Ixia, Novaria, Arlott) are rated from their
+published skill descriptions rather than long play history. Their comments say so.
+
+## Hero profiles: Lord & Turtle and team fit
+
+`hero-profiles.json` holds two more facts per hero, which the Draft Lab and the overlay read
+beside the tiers:
+
+- **Objective securing, 0–5.** How well a jungler takes Lord and Turtle with Retribution
+  (520 + 80 per hero level true damage to creeps, 35 s cooldown) plus its own skills, and how
+  big a steal threat other heroes are. The app compares your top 5 picks with the enemy's
+  best securer and suggests a swap when one of them, or a pick within 6 points of your #1,
+  secures better.
+- **Frontline, damage and magic.** When 2 or more of your teammates are in, the app checks
+  for a missing frontline, too little damage (fewer than half your teammates deal real
+  damage) or no magic damage, and adds points to junglers that bring it: +3 for frontline,
+  +2 or +3 for damage and +1 more for a semi-tank that can also front.
+
 
 ## Changing it
 
 ```
 python3 starter-pack/build.py --check Fanny:Khufra Baxia:Estes   # tier spread, plus why for each pair
-python3 starter-pack/build.py                                    # rewrite jungleros-starter-pack.json
+python3 starter-pack/build.py                                    # rewrite both JSON files
 ```
 
 Change a hero's ratings in `heroes.py` or a rule's weight in `build.py`, check, then rebuild.
