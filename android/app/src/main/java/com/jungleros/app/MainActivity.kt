@@ -10,7 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -18,6 +20,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,10 +34,27 @@ import kotlin.math.roundToInt
 /** The full JunglerOS app (Draft Lab, Database, Assets, Data Hub) plus the button that starts the game overlay. */
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** Open the app and check for updates right away (from the overlay's settings). */
+        const val EXTRA_CHECK_UPDATES = "check_updates"
+    }
+
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingExport: String? = null
     private var waitingForOverlayPermission = false
+
+    // In-app updates (see Updater)
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerText: TextView
+    private lateinit var bannerAction: Button
+    private lateinit var updateDot: View
+    private var bannerOnClick: (() -> Unit)? = null
+    private var checking = false
+    private var checkOnResume = false
+    private var availableApk: Updater.Release? = null
+    private var pendingApk: Updater.Release? = null
+    private val updatePrefs by lazy { getSharedPreferences("updater_ui", MODE_PRIVATE) }
 
     private val pickFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
@@ -96,7 +118,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         web.addJavascriptInterface(AppBridge(), "AndroidApp")
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(buildBanner(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val overlayButton = Button(this).apply {
             text = "▶  Game overlay"
@@ -111,9 +139,15 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(18), 0, dp(18), 0)
             setOnClickListener { startOverlay() }
         }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(buildUpdateButton(), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) })
+            addView(overlayButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
+        }
         root.addView(
-            overlayButton,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.BOTTOM or Gravity.END).apply {
+            buttons,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(dp(16), dp(16), dp(16), dp(16))
             },
         )
@@ -125,6 +159,13 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(root)
         web.loadUrl(Web.APP_URL)
+        checkOnResume = intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)) checkOnResume = true
     }
 
     override fun onResume() {
@@ -133,6 +174,18 @@ class MainActivity : ComponentActivity() {
             waitingForOverlayPermission = false
             if (Settings.canDrawOverlays(this)) startOverlay()
             else toast("JunglerOS needs “Display over other apps” to show the overlay")
+        }
+        if (updatePrefs.getBoolean("installAfterPermission", false) && packageManager.canRequestPackageInstalls()) {
+            updatePrefs.edit().remove("installAfterPermission").apply()
+            val release = pendingApk
+            pendingApk = null
+            // (Android may restart the app when that setting changes; then just look again.)
+            if (release != null) downloadApk(release) else checkForUpdates(manual = true)
+        } else if (checkOnResume) {
+            checkOnResume = false
+            checkForUpdates(manual = true)
+        } else if (Updater.shouldAutoCheck(this)) {
+            checkForUpdates(manual = false)
         }
     }
 
@@ -187,6 +240,202 @@ class MainActivity : ComponentActivity() {
                 openGame()
             }
             .show()
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private fun buildBanner(): LinearLayout {
+        bannerText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        bannerAction = Button(this).apply {
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.parseColor("#0F172A"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#A5F3FC"))
+            }
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { bannerOnClick?.invoke() }
+        }
+        val close = TextView(this).apply {
+            text = "✕"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CFFAFE"))
+            setOnClickListener { hideBanner() }
+        }
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0E7490"))
+            setPadding(dp(16), dp(6), dp(4), dp(6))
+            visibility = View.GONE
+            addView(bannerText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(bannerAction, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginStart = dp(12) })
+            addView(close, LinearLayout.LayoutParams(dp(40), dp(34)))
+        }
+        return banner
+    }
+
+    private fun showBanner(message: String, action: String, onClick: () -> Unit) {
+        bannerText.text = message
+        bannerAction.text = action
+        bannerOnClick = onClick
+        banner.visibility = View.VISIBLE
+    }
+
+    private fun hideBanner() {
+        banner.visibility = View.GONE
+        bannerOnClick = null
+    }
+
+    private fun buildUpdateButton(): View {
+        val button = TextView(this).apply {
+            text = "⟳"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#67E8F9"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(dp(1), Color.parseColor("#334155"))
+            }
+            elevation = dp(6).toFloat()
+            contentDescription = "Check for updates"
+            setOnClickListener { checkForUpdates(manual = true) }
+        }
+        updateDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F43F5E"))
+                setStroke(dp(2), Color.parseColor("#0F172A"))
+            }
+            elevation = dp(7).toFloat()
+            visibility = View.GONE
+        }
+        return FrameLayout(this).apply {
+            addView(button, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(updateDot, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END))
+        }
+    }
+
+    /** Auto checks run quietly (at most hourly); a tap on ⟳ always checks and reports back. */
+    private fun checkForUpdates(manual: Boolean) {
+        if (checking) {
+            if (manual) toast("Already checking for updates…")
+            return
+        }
+        checking = true
+        if (manual) Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show()
+        Updater.check(this) { outcome ->
+            checking = false
+            if (isFinishing || isDestroyed) return@check
+            when (outcome) {
+                is Updater.Outcome.UpToDate ->
+                    if (manual) showUpdateInfo("You have the latest version.")
+                is Updater.Outcome.WebUpdated -> {
+                    val build = outcome.release.webVersion
+                    showBanner("Updated to build $build. Reload to use it now.", "Reload") { reloadContent() }
+                    if (manual) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Updated to build $build")
+                            .setMessage("The new version is downloaded. Reload now? (The game overlay switches to it the next time you open its panel.)")
+                            .setPositiveButton("Reload") { _, _ -> reloadContent() }
+                            .setNegativeButton("Later", null)
+                            .show()
+                    }
+                }
+                is Updater.Outcome.ApkAvailable -> {
+                    val r = outcome.release
+                    availableApk = r
+                    updateDot.visibility = View.VISIBLE
+                    showBanner("App update ${r.versionName} is ready.", "Update") { offerApk(r) }
+                    if (manual) offerApk(r)
+                }
+                is Updater.Outcome.Failed ->
+                    if (manual) showUpdateInfo("Couldn't check for updates: ${outcome.message}")
+            }
+        }
+    }
+
+    private fun showUpdateInfo(status: String) {
+        val downloaded = Updater.usingDownloadedContent(this)
+        val content = "build ${Updater.activeWebVersion(this)} (${if (downloaded) "downloaded update" else "built in"})"
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Updates")
+            .setMessage("$status\n\nApp: ${BuildConfig.VERSION_NAME}\nContent: $content\n\nUpdates come from this app's GitHub releases. New content is applied by itself; app updates need one tap to install.")
+            .setPositiveButton("OK", null)
+        availableApk?.let { r -> dialog.setNeutralButton("Install ${r.versionName}") { _, _ -> offerApk(r) } }
+        if (downloaded) {
+            dialog.setNegativeButton("Use built-in") { _, _ ->
+                Updater.resetWeb(this)
+                reloadContent()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun reloadContent() {
+        hideBanner()
+        web.loadUrl(Web.APP_URL)
+    }
+
+    private fun offerApk(r: Updater.Release) {
+        val size = if (r.apkSize > 0) " (%.1f MB)".format(r.apkSize / 1_048_576.0) else ""
+        AlertDialog.Builder(this)
+            .setTitle("Update JunglerOS")
+            .setMessage(
+                "Version ${r.versionName} is ready$size. You have ${BuildConfig.VERSION_NAME}.\n\n" +
+                    "It installs over this one: your matchups and learned heroes are kept. " +
+                    "Android will ask you to confirm.",
+            )
+            .setPositiveButton("Update") { _, _ -> installApk(r) }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun installApk(r: Updater.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this)
+                .setTitle("Allow updates")
+                .setMessage("To install its own updates, JunglerOS needs “Install unknown apps”. Turn it on for JunglerOS on the next screen, then come back.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    pendingApk = r
+                    updatePrefs.edit().putBoolean("installAfterPermission", true).apply()
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        downloadApk(r)
+    }
+
+    private fun downloadApk(r: Updater.Release) {
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = r.apkSize <= 0
+        }
+        val box = LinearLayout(this).apply {
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Downloading ${r.versionName}…")
+            .setView(box)
+            .setCancelable(false)
+            .show()
+        Updater.downloadAndInstall(this, r, progress = { bar.progress = it }) { error ->
+            runCatching { dialog.dismiss() }
+            if (error != null) toast("Update failed: $error")
+        }
     }
 
     private fun openGame() {

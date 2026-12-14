@@ -1,5 +1,10 @@
 # Builds the JunglerOS Android app (APK) and publishes it as the "android-latest" release.
 # Runs whenever index.html or the Android project changes.
+#
+# The release also carries what installed apps need to update themselves (Updater.kt):
+#   version.json          what the latest build is, plus file names and SHA-256s
+#   web-<build>.zip       the app's pages (index.html, overlay, recogniser): applied without reinstalling
+#   JunglerOS-<build>.apk the app itself: offered only when the Android code changed
 name: Android APK
 
 on:
@@ -43,6 +48,16 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
 
+      - name: Fingerprint the Android code
+        shell: bash
+        run: |
+          # Installed apps only download a new APK when this changes; changes under
+          # android/web (and index.html) reach them as a content update instead.
+          hash=$(git ls-files -z android | grep -zv -e '^android/web/' -e '^android/README.md$' \
+            | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+          echo "JOS_NATIVE_HASH=$hash" >> "$GITHUB_ENV"
+          echo "::notice title=Android code fingerprint::$hash"
+
       - name: Build APK
         working-directory: android
         shell: bash
@@ -60,6 +75,22 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/JunglerOS.apk"
           echo "::notice title=APK built::$(du -h "$GITHUB_WORKSPACE/JunglerOS.apk" | cut -f1) from ${GITHUB_SHA::7}"
 
+      - name: Package update files
+        shell: bash
+        run: |
+          n=$GITHUB_RUN_NUMBER
+          (cd android/app/src/main/assets/web && zip -qr -X "$GITHUB_WORKSPACE/web-$n.zip" .)
+          cp JunglerOS.apk "JunglerOS-$n.apk"
+          api=$(grep -oP 'val nativeApi = \K[0-9]+' android/app/build.gradle.kts)
+          jq -n \
+            --argjson code "$n" --arg commit "${GITHUB_SHA::7}" --argjson api "$api" --arg hash "$JOS_NATIVE_HASH" \
+            --arg wsha "$(sha256sum "web-$n.zip" | cut -d' ' -f1)" --argjson wsize "$(stat -c%s "web-$n.zip")" \
+            --arg asha "$(sha256sum JunglerOS.apk | cut -d' ' -f1)" --argjson asize "$(stat -c%s JunglerOS.apk)" \
+            '{versionCode: $code, versionName: "1.0.\($code)", commit: $commit, nativeApi: $api, nativeHash: $hash,
+              web: {version: $code, file: "web-\($code).zip", sha256: $wsha, size: $wsize},
+              apk: {file: "JunglerOS-\($code).apk", sha256: $asha, size: $asize}}' > version.json
+          cat version.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: JunglerOS-apk
@@ -72,9 +103,31 @@ jobs:
         shell: bash
         run: |
           tag=android-latest
-          gh release delete "$tag" --cleanup-tag --yes || true
-          gh release create "$tag" JunglerOS.apk \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "JunglerOS for Android (latest build)" \
-            --notes "Built from ${GITHUB_SHA::7} on \`${GITHUB_REF_NAME}\`. Download **JunglerOS.apk** below on your phone and open it to install. See android/README.md for setup."
+          n=$GITHUB_RUN_NUMBER
+          title="JunglerOS for Android (latest build)"
+          notes="Build $n, from ${GITHUB_SHA::7} on \`${GITHUB_REF_NAME}\`. Download **JunglerOS.apk** below on your phone and open it to install; after that the app updates itself from this release. See android/README.md for setup."
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" JunglerOS.apk "JunglerOS-$n.apk" "web-$n.zip" version.json \
+              --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+            exit 0
+          fi
+          # A newer build (e.g. from another branch) may already be published: don't go back.
+          live=$(gh release download "$tag" -p version.json -O - 2>/dev/null | jq -r '.versionCode // 0' 2>/dev/null || echo 0)
+          if [ "${live:-0}" -gt "$n" ]; then
+            echo "::notice title=Not published::build $live is already live"
+            exit 0
+          fi
+          # Files first, version.json last, so phones never see a version.json whose files aren't there yet.
+          gh release upload "$tag" "JunglerOS-$n.apk" "web-$n.zip" --clobber
+          gh release upload "$tag" JunglerOS.apk --clobber
+          gh release upload "$tag" version.json --clobber
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit "$tag" --prerelease --title "$title" --notes "$notes"
+          # Keep this build's and the previous build's files (a phone may be mid-download), drop older ones.
+          gh release view "$tag" --json assets -q '.assets[].name' | while read -r name; do
+            v=$(sed -nE 's/^(JunglerOS|web)-([0-9]+)\.(apk|zip)$/\2/p' <<< "$name")
+            if [ -n "$v" ] && [ "$v" -lt $((n - 1)) ]; then
+              gh release delete-asset "$tag" "$name" --yes
+            fi
+          done
+          echo "::notice title=Published::build $n ($(jq -c '{nativeHash, nativeApi}' version.json))"

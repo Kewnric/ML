@@ -80,6 +80,12 @@ write('shared.js', sharedJs);
 write('overlay.js', overlayJs);
 write('android-shim.js', fs.readFileSync(path.join(here, 'android-shim.js'), 'utf8'));
 write('vision.js', fs.readFileSync(path.join(here, 'vision.js'), 'utf8'));
+// Build stamp, shown in the overlay's settings (CI sets GITHUB_RUN_NUMBER / GITHUB_SHA).
+const buildInfo = {
+  version: Number(process.env.GITHUB_RUN_NUMBER) || 0,
+  commit: (process.env.GITHUB_SHA || 'local').slice(0, 7),
+};
+write('build.js', `window.JOS_BUILD = ${JSON.stringify(buildInfo)};\n`);
 // React 18 ships UMD builds but doesn't list them in "exports", so resolve by path.
 const pkgDir = (name) => path.dirname(require.resolve(`${name}/package.json`));
 fs.copyFileSync(path.join(pkgDir('react'), 'umd/react.production.min.js'), path.join(outDir, 'react.production.min.js'));

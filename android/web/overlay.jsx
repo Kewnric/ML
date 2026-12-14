@@ -586,6 +586,11 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
             >
                 <XIcons.Power size={12} /> {confirmReset ? 'Tap again to stop the overlay' : 'Stop overlay'}
             </button>
+            <div className="text-[9px] text-gray-600 text-center">
+                Build {(window.JOS_BUILD && window.JOS_BUILD.version) || 'dev'}
+                {' · '}
+                <button onClick={() => native('checkForUpdates')} className="text-cyan-600 underline">check for updates</button>
+            </div>
         </div>
     );
 }

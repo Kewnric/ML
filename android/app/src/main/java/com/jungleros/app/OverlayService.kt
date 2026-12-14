@@ -87,6 +87,7 @@ class OverlayService : Service() {
     private var panelPlaced = false
     private var keyboardOn = false
     private var pageReady = false
+    private var loadedWebVersion = 0
 
     private var capturer: ScreenCapturer? = null
     private var scanBusy = false
@@ -300,7 +301,7 @@ class OverlayService : Service() {
             wm.addView(panel, panelParams)
             wm.addView(bubble, bubbleParams)
             overlayAdded = true
-            web.loadUrl(Web.OVERLAY_URL)
+            loadPage()
             true
         } catch (t: Throwable) {
             Log.e(TAG, "addView failed", t)
@@ -353,8 +354,16 @@ class OverlayService : Service() {
         p.y = p.y.coerceIn(0, max(0, s.y - h))
     }
 
+    private fun loadPage() {
+        pageReady = false
+        loadedWebVersion = Updater.activeWebVersion(this)
+        web.loadUrl(Web.OVERLAY_URL)
+    }
+
     private fun showPanel() {
         if (!overlayAdded) return
+        // The app downloaded newer content since the panel loaded: switch to it.
+        if (Updater.activeWebVersion(this) != loadedWebVersion) loadPage()
         sizePanel()
         panel.visibility = View.VISIBLE
         panelParams.flags = BASE_FLAGS
@@ -536,6 +545,18 @@ class OverlayService : Service() {
             main.post {
                 hidePanel()
                 startActivity(Intent(this@OverlayService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+
+        @JavascriptInterface
+        fun checkForUpdates() {
+            main.post {
+                hidePanel()
+                startActivity(
+                    Intent(this@OverlayService, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(MainActivity.EXTRA_CHECK_UPDATES, true),
+                )
             }
         }
 

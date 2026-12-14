@@ -8,7 +8,7 @@ matchup database, without leaving the game.
 
 1. On your phone, open this repo's **Releases** → **JunglerOS for Android (latest build)** and download `JunglerOS.apk`.
 2. Open it. Android will ask you to allow installs from your browser/files app ("Install unknown apps"); allow it once.
-3. Later builds install over the old one and keep your data.
+3. That's the only time you need the APK file: from then on the app updates itself (see **Updates**).
 
 ## First run
 
@@ -48,10 +48,32 @@ pictures if it keeps being recognised wrong.
 
 Learned pictures and slot positions are included in **Data Hub → Export Full Data**.
 
+## Updates
+
+The app updates itself from this repo's **android-latest** release, which the build publishes on every push:
+
+- **Content updates install by themselves.** Almost everything lives in the app's pages (`index.html`, the
+  overlay, the hero recogniser). When the app opens it checks (at most once an hour) and downloads the
+  newer pages in the background (about 100 KB). A bar at the top offers **Reload**; otherwise they're used
+  the next time the app or the overlay panel opens. Nothing is reinstalled.
+- **App updates take one tap.** When the Android part itself changed (Kotlin code, manifest, Gradle), the
+  bar says *App update 1.0.N is ready* and the **⟳** button gets a red dot. Tap **Update**: the app
+  downloads the new APK and Android asks you to confirm. The first time, Android also asks you to allow
+  JunglerOS to **install unknown apps**. After installing, a notification takes you back in.
+- **⟳** (next to *Game overlay*) checks right away and shows which app and content build you have.
+  In the overlay: **Settings → check for updates**.
+- If a content update ever misbehaves, **⟳ → Use built-in** goes back to the pages inside the APK.
+
+Your matchups, learned hero pictures and overlay settings are kept through both kinds of update.
+Downloads are checked against the SHA-256 in `version.json` before anything is used, and Android only
+installs an APK signed with the same key as the installed app.
+
 ## Privacy
 
 Screen reading happens entirely on the phone. No screenshots or data are uploaded.
 Android shows a screen-recording indicator while it's on.
+The only network use is the update check: it downloads `version.json` (and new files) from this repo's GitHub
+release and sends nothing about you or your data.
 
 ## Build it yourself
 
@@ -61,7 +83,10 @@ cd .. && ./gradlew assembleRelease           # needs the Android SDK (ANDROID_HO
 ```
 
 GitHub Actions (`.github/workflows/android.yml`) does this on every push that changes `index.html` or `android/`,
-and republishes the `android-latest` release.
+and republishes the `android-latest` release, together with the files installed apps update from
+(`version.json`, `web-<build>.zip`, `JunglerOS-<build>.apk`). An APK update is only offered when files under
+`android/` outside `android/web/` change; bump `nativeApi` in `app/build.gradle.kts` when the pages start
+needing something new from the Android side, so older apps wait for the APK instead of taking the pages.
 
 Notes:
 - `index.html` stays the source of truth. The overlay reuses its hero list, icons and tier weights (everything between
