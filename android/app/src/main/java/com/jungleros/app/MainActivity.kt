@@ -28,7 +28,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** The full JunglerOS app (Draft Lab, Database, Assets, Data Hub) plus the button that starts the game overlay. */
@@ -52,7 +55,9 @@ class MainActivity : ComponentActivity() {
     private var bannerOnClick: (() -> Unit)? = null
     private var checking = false
     private var checkOnResume = false
-    private var availableApk: Updater.Release? = null
+    @Volatile private var availableApk: Updater.Release? = null
+    /** ⟳ and "Game overlay" floating over the page; hidden once the page shows them in its own header. */
+    private lateinit var floatingButtons: View
     private var pendingApk: Updater.Release? = null
     /** Content build the page on screen was loaded with; a newer download isn't showing until a reload. */
     private var shownWebVersion = 0
@@ -147,6 +152,7 @@ class MainActivity : ComponentActivity() {
             addView(buildUpdateButton(), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) })
             addView(overlayButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
         }
+        floatingButtons = buttons
         root.addView(
             buttons,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
@@ -160,6 +166,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
+        hideSystemBars()
         loadContent()
         checkOnResume = intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)
     }
@@ -189,6 +196,19 @@ class MainActivity : ComponentActivity() {
         } else if (Updater.shouldAutoCheck(this)) {
             checkForUpdates(manual = false)
         }
+    }
+
+    /** The app is always landscape: use the whole screen. A swipe from an edge shows the bars for a moment. */
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
     }
 
     override fun onDestroy() {
@@ -352,6 +372,7 @@ class MainActivity : ComponentActivity() {
                     availableApk = r
                     updateDot.visibility = View.VISIBLE
                     if (newer && manual) loadContent()
+                    web.evaluateJavascript("window.dispatchEvent(new CustomEvent('jos:update', { detail: ${JSONObject.quote(r.versionName)} }))", null)
                     showBanner("App update ${r.versionName} is ready.", "Update") { offerApk(r) }
                     if (manual) offerApk(r)
                 }
@@ -413,6 +434,8 @@ class MainActivity : ComponentActivity() {
 
     private fun loadContent() {
         hideBanner()
+        // Shown until the page says it has its own (so a page that fails to load still has them).
+        floatingButtons.visibility = View.VISIBLE
         shownWebVersion = Updater.activeWebVersion(this)
         web.loadUrl(Web.APP_URL)
     }
@@ -506,6 +529,23 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun startGameOverlay() {
             runOnUiThread { startOverlay() }
+        }
+
+        /** The page shows ⟳ and "Game overlay" in its header. Returns the app update waiting, if any. */
+        @JavascriptInterface
+        fun hostButtons(): String {
+            runOnUiThread { floatingButtons.visibility = View.GONE }
+            return availableApk?.versionName ?: ""
+        }
+
+        @JavascriptInterface
+        fun checkUpdates() {
+            runOnUiThread { checkForUpdates(manual = true) }
+        }
+
+        @JavascriptInterface
+        fun resetContent() {
+            runOnUiThread { offerContentReset() }
         }
     }
 }

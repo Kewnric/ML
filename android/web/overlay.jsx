@@ -168,16 +168,24 @@ const initials = (name) => {
     return parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : name.substring(0, 2);
 };
 
+// images[name] is a list of pictures to try in order: your own, the wiki icon, one learned from the screen.
+const picsFor = (images, name) => {
+    const v = images && images[name];
+    return Array.isArray(v) ? v : v ? [v] : [];
+};
+
 function Avatar({ name, size = 32, images, dim = false, round = false, className = '' }) {
-    const [err, setErr] = useState(false);
-    const src = images && images[name];
-    useEffect(() => setErr(false), [name, src]);
+    const pics = picsFor(images, name);
+    const key = pics.join('|');
+    const [failed, setFailed] = useState(0);
+    useEffect(() => setFailed(0), [name, key]);
+    const src = pics[failed];
     return (
         <div
             className={`relative shrink-0 ${round ? 'rounded-full' : 'rounded-lg'} overflow-hidden bg-gradient-to-br ${ROLE_STYLE[heroRole(name)] || 'from-slate-600 to-slate-800'} flex items-center justify-center font-bold text-white border border-white/10 ${dim ? 'opacity-50 grayscale' : ''} ${className}`}
             style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.36)) }}
         >
-            {src && !err ? <img src={src} alt={name} className="w-full h-full object-cover" onError={() => setErr(true)} /> : <span>{initials(name)}</span>}
+            {src ? <img src={src} alt={name} className="w-full h-full object-cover" onError={() => setFailed((n) => n + 1)} /> : <span>{initials(name)}</span>}
         </div>
     );
 }
@@ -217,7 +225,7 @@ function SlotTile({ slot, size, round, images, onTap, showName = true, quiet = f
     if (!slot) return null;
     const hero = isHero(slot.label) ? slot.label : null;
     const unknown = slot.label === V.UNKNOWN;
-    const pic = slot.thumb || (hero && images[hero]);
+    const pic = slot.thumb || (hero && picsFor(images, hero)[0]);
     const ring = unknown && !quiet ? 'border-yellow-400 border-dashed' : hero ? 'border-white/30' : 'border-white/10';
     return (
         <button onClick={onTap} className="flex flex-col items-center min-w-0 active:opacity-70">
@@ -760,7 +768,12 @@ function OverlayApp() {
     const hadContent = useRef(false);
 
     const heroThumbs = useMemo(() => engine.heroThumbs(), [engine, learnedVersion]);
-    const images = useMemo(() => ({ ...heroThumbs, ...data.customImages }), [heroThumbs, data.customImages]);
+    const images = useMemo(() => {
+        const out = {};
+        const names = new Set([...Object.keys(HERO_ICON_PATHS), ...Object.keys(heroThumbs), ...Object.keys(data.customImages)]);
+        names.forEach((n) => { out[n] = [data.customImages[n], getHeroImage(n), heroThumbs[n]].filter(Boolean); });
+        return out;
+    }, [heroThumbs, data.customImages]);
     const learnedCount = useMemo(() => engine.refs().length, [engine, learnedVersion]);
 
     const draft = useMemo(() => {

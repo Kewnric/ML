@@ -3,6 +3,7 @@ const path = require('path');
 
 module.exports = {
   content: [path.join(__dirname, '../../index.html'), path.join(__dirname, 'overlay.jsx')],
-  theme: { extend: {} },
+  // "short:" = screens under 600px tall. The app is always landscape (about 1100x490 CSS px).
+  theme: { extend: { screens: { short: { raw: '(max-height: 600px)' } } } },
   plugins: [],
 };

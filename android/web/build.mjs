@@ -103,6 +103,8 @@ page = page.replace(/<script[^>]*src="https:\/\/cdn\.tailwindcss\.com[^"]*"[^>]*
 page = page.replace(/<script[^>]*src="https:\/\/unpkg\.com\/react@[^"]*"[^>]*><\/script>/, '<script src="react.production.min.js"></script>');
 page = page.replace(/<script[^>]*src="https:\/\/unpkg\.com\/react-dom@[^"]*"[^>]*><\/script>/, '<script src="react-dom.production.min.js"></script>');
 page = page.replace(/<script[^>]*src="https:\/\/unpkg\.com\/@babel\/standalone[^"]*"[^>]*><\/script>/, '');
+// The Tailwind CDN's inline config: the build has the same in tailwind.config.cjs.
+page = page.replace(/\s*<script id="tw-config">[\s\S]*?<\/script>/, '');
 page = page.replace(inline[0], () => '<script src="android-shim.js"></script>\n    <script src="app.js"></script>');
 // The app is a desktop layout: render it at 1100px wide and let the WebView scale it to fit.
 page = page.replace(/<meta name="viewport"[^>]*>/, '<meta name="viewport" content="width=1100">');
