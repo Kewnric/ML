@@ -121,6 +121,7 @@ const recommend = (draft, data, profiles = null) => {
     const rows = pool.map((name) => {
         const mu = data.matchupData[name] || {};
         const fit = teamBonus(name, team, profiles);
+        const meta = metaTier(name);
         if (!blind) {
             let score = 0;
             let known = 0;
@@ -131,12 +132,13 @@ const recommend = (draft, data, profiles = null) => {
                 score += TIER_WEIGHTS[tier];
                 return { enemy: en, tier, known: !!m, note: m && m.quickNote, comment: m && m.comment };
             });
-            return { name, score: score + fit.bonus, base: score, bonus: fit.bonus, fills: fit.fills, known, vs, conf: Math.min(99, 50 + known * 5) };
+            return { name, score: score + fit.bonus + META_BONUS[meta], base: score, bonus: fit.bonus, meta, metaBonus: META_BONUS[meta], fills: fit.fills, known, vs, conf: Math.min(99, 50 + known * 5) };
         }
-        // Blind pick: average tier across every ranked matchup (team fit scaled to that average).
+        // Blind pick: the current meta first, then the average tier across every ranked matchup
+        // (team fit scaled to that average).
         const ranked = Object.values(mu).filter((m) => TIER_WEIGHTS[m.tier]);
         const avg = ranked.length ? ranked.reduce((acc, m) => acc + TIER_WEIGHTS[m.tier], 0) / ranked.length : 0;
-        return { name, score: Math.round((avg + fit.bonus / 5) * 10) / 10, bonus: fit.bonus, fills: fit.fills, known: ranked.length, vs: [], conf: null };
+        return { name, score: Math.round((avg + fit.bonus / 5 + META_BLIND[meta]) * 10) / 10, bonus: fit.bonus, meta, fills: fit.fills, known: ranked.length, vs: [], conf: null };
     });
     rows.sort((a, b) => b.score - a.score || b.known - a.known || a.name.localeCompare(b.name));
     return { rows, blind, unavailable, enemies, team, objectives: objectiveRanking(rows, enemies, profiles) };
@@ -145,13 +147,11 @@ const recommend = (draft, data, profiles = null) => {
 const badgeText = (recs, draft, unknownEnemies, hasData, loading) => {
     const any = ZONES.some((z) => draft[z].length) || unknownEnemies > 0;
     if (!any) return '';
-    if (!hasData && loading) return unknownEnemies ? `${unknownEnemies} to name` : '';
-    if (!hasData) return unknownEnemies ? `${unknownEnemies} to name · no matchups yet` : 'No matchups yet';
+    if (!hasData && loading) return '';
+    if (!hasData) return 'No matchups yet';
     if (!recs.rows.length) return '';
     const [a, b] = recs.rows;
-    let text = recs.blind ? `${a.name} · blind` : b ? `${a.name} ${a.score} · ${b.name} ${b.score}` : `${a.name} ${a.score}`;
-    if (unknownEnemies) text += ` · ${unknownEnemies} to name`;
-    return text;
+    return recs.blind ? `${a.name} · meta pick` : b ? `${a.name} ${a.score} · ${b.name} ${b.score}` : `${a.name} ${a.score}`;
 };
 
 // ------------------------------------------------------------------ small UI pieces
@@ -190,6 +190,11 @@ function Avatar({ name, size = 32, images, dim = false, round = false, className
     );
 }
 
+// How strong a jungler is in the current patch (JUNGLE_META in index.html).
+const MetaChip = ({ tier }) => (tier ? (
+    <span className={`shrink-0 text-[8px] font-bold px-1 rounded border ${tier === 'S' ? 'border-cyan-400/60 text-cyan-300' : tier === 'C' ? 'border-red-400/50 text-red-300' : 'border-white/20 text-gray-400'}`}>Meta {tier}</span>
+) : null);
+
 const TierChip = ({ tier, faded }) => (
     <span className={`text-[9px] font-black px-1 rounded ${TIER_COLORS[tier] || 'bg-gray-500'} text-white ${faded ? 'opacity-50' : ''}`}>{tier}</span>
 );
@@ -226,18 +231,18 @@ function SlotTile({ slot, size, round, images, onTap, showName = true, quiet = f
     const hero = isHero(slot.label) ? slot.label : null;
     const unknown = slot.label === V.UNKNOWN;
     const pic = slot.thumb || (hero && picsFor(images, hero)[0]);
-    const ring = unknown && !quiet ? 'border-yellow-400 border-dashed' : hero ? 'border-white/30' : 'border-white/10';
+    const ring = hero || unknown ? 'border-white/30' : 'border-white/10';
     return (
         <button onClick={onTap} className="flex flex-col items-center min-w-0 active:opacity-70">
             <div className={`relative overflow-hidden ${round ? 'rounded-full' : 'rounded-lg'} border-2 ${ring} bg-slate-800/80 flex items-center justify-center ${slot.covered ? 'opacity-40' : ''}`} style={{ width: size, height: size }}>
                 {(hero || unknown) && pic ? <img src={pic} alt="" className="w-full h-full object-cover" />
                     : hero ? <span className="text-white font-bold" style={{ fontSize: size * 0.34 }}>{initials(hero)}</span>
                         : <span className="text-white/15" style={{ fontSize: size * 0.4 }}>{unknown ? '' : '·'}</span>}
-                {unknown && <span className={`absolute inset-0 flex items-center justify-center font-black ${quiet ? 'text-white/70 bg-black/30' : 'text-yellow-300 bg-black/45'}`} style={{ fontSize: size * 0.42 }}>?</span>}
+                {unknown && <span className={`absolute inset-0 flex items-center justify-center font-black ${quiet ? 'text-white/70 bg-black/30' : 'text-white/80 bg-black/35'}`} style={{ fontSize: size * 0.42 }}>?</span>}
             </div>
             {showName && (
-                <span className={`text-[9px] mt-0.5 truncate w-full text-center ${hero ? 'text-white' : unknown && !quiet ? 'text-yellow-300 font-bold' : 'text-gray-600'}`} style={{ maxWidth: size + 10 }}>
-                    {hero || (unknown ? (quiet ? '?' : 'Tap to name') : slot.covered ? 'hidden' : 'empty')}
+                <span className={`text-[9px] mt-0.5 truncate w-full text-center ${hero ? 'text-white' : unknown ? 'text-gray-400' : 'text-gray-600'}`} style={{ maxWidth: size + 10 }}>
+                    {hero || (unknown ? '?' : slot.covered ? 'hidden' : 'empty')}
                 </span>
             )}
         </button>
@@ -299,10 +304,10 @@ function ObjectiveBlock({ obj, images, onDetail }) {
 // ------------------------------------------------------------------ main view
 function MainView({ draft, recs, data, images, hasData, loading, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
     const top = recs.rows[0];
-    const alts = recs.rows.slice(1, 6);
+    const alts = recs.rows.slice(1, 9);
     const g = (name) => slots.filter((s) => s.group === name);
     const reading = capture.available;
-    const header = !recs.blind ? 'Pick this jungler' : unknownEnemies > 0 ? 'For now · name the enemies for a counter' : 'Best blind pick';
+    const header = !recs.blind ? 'Pick this jungler' : 'Best pick in this patch';
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
             {!hasData && loading ? (
@@ -323,10 +328,13 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                             <div className="text-[9px] uppercase tracking-widest text-cyan-400 flex items-center gap-1">
                                 <Icons.Crown size={10} /> {header}
                             </div>
-                            <div className="text-lg font-black text-white leading-tight truncate">{top.name}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-lg font-black text-white leading-tight truncate">{top.name}</span>
+                                <MetaChip tier={top.meta} />
+                            </div>
                         </div>
                         <div className="text-right">
-                            <div className="text-[8px] text-gray-400 uppercase">{recs.blind ? 'Avg tier' : 'Score'}</div>
+                            <div className="text-[8px] text-gray-400 uppercase">{recs.blind ? 'Rating' : 'Score'}</div>
                             <div className="font-mono font-bold text-cyan-400 text-base leading-none">{top.score}</div>
                             {top.conf != null && <div className="text-[8px] text-green-400 mt-0.5">{top.conf}% conf</div>}
                         </div>
@@ -346,6 +354,7 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                     {top.fills && top.fills.length > 0 && (
                         <div className="text-[10px] text-amber-300 mt-1 leading-tight">Team fit +{top.bonus}: brings {top.fills.join(', ')}</div>
                     )}
+                    {recs.blind && <div className="text-[9px] text-gray-500 mt-1 leading-tight">No enemy picks known yet: ranked by the patch {JUNGLE_META.patch} meta, then matchups against every hero.</div>}
                 </button>
             ) : (
                 <div className="rounded-xl border border-white/10 p-3 text-center text-gray-500 text-[10px]">Every jungler in your roster is banned or picked.</div>
@@ -357,6 +366,7 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                         <button key={r.name} onClick={() => onDetail(r.name)} className="flex items-center gap-1 rounded-md bg-slate-800/80 border border-white/5 pl-0.5 pr-1.5 py-0.5 active:bg-slate-700">
                             <Avatar name={r.name} size={18} images={images} />
                             <span className="text-[10px] text-white">{i + 2}. {r.name}</span>
+                            {r.meta === 'S' && <span className="text-[8px] font-bold text-cyan-300">S</span>}
                             <span className="font-mono text-[10px] text-cyan-400">{r.score}</span>
                         </button>
                     ))}
@@ -366,7 +376,7 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
             <div>
                 <div className="flex items-center justify-between mb-1">
                     <span className="text-[9px] font-bold uppercase tracking-widest text-red-400">
-                        Enemy picks {unknownEnemies > 0 && <span className="text-yellow-300 normal-case tracking-normal">· {unknownEnemies} to name, tap {unknownEnemies > 1 ? 'them' : 'it'}</span>}
+                        Enemy picks
                     </span>
                     <button onClick={() => onAdd('enemy')} className="text-[9px] uppercase font-bold text-gray-400 active:text-white flex items-center gap-0.5"><Icons.Plus size={10} /> Add</button>
                 </div>
@@ -564,7 +574,7 @@ function DetailView({ name, recs, data, images, profiles, onBack }) {
                 <Avatar name={name} size={48} images={images} />
                 <div>
                     <div className="text-lg font-black text-white leading-tight">{name}</div>
-                    {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Avg tier' : 'Score'} <span className="text-cyan-400 font-mono">{row.score}</span>{row.conf != null && <> · {row.conf}% confidence</>}</div>}
+                    {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Rating' : 'Score'} <span className="text-cyan-400 font-mono">{row.score}</span>{row.conf != null && <> · {row.conf}% confidence</>}</div>}
                     {row && row.bonus > 0 && <div className="text-[10px] text-amber-300">Team fit +{row.bonus}: brings {row.fills.join(', ')}</div>}
                 </div>
             </div>

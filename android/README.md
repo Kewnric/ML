@@ -70,6 +70,13 @@ pictures if it keeps being recognised wrong.
 
 Learned pictures and slot positions are included in **Data Hub → Export Full Data**.
 
+## Meta
+
+Matchup tiers rate game mechanics only, so picks also count how strong each jungler is in the current
+patch (`JUNGLE_META` in `index.html`, compiled from December 2026 tier lists for patch 2.2.32):
+S-tier junglers get +4 on a counter-pick score, A +2, C −3. With no enemy pick known, the meta leads
+and the average matchup tier breaks ties. Each pick shows its meta tier.
+
 ## Screen and pictures
 
 - The app is landscape-only and uses the whole screen (swipe from an edge to see the status bar). On a

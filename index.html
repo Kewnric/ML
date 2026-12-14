@@ -329,6 +329,23 @@
             } catch (e) { return null; }
         };
 
+        // --- JUNGLE META ---
+        // How strong each jungler is in the current patch: matchup tiers rate game mechanics only, so
+        // without this a jungler nobody plays could top a blind pick. Compiled from December 2026 tier
+        // lists and win/ban rates (patch 2.2.23-2.2.32: MLBBDex, MLBB Hub, esports.gg, mlbb.io).
+        // Junglers not listed are B. Refresh with each big patch.
+        const JUNGLE_META = {
+            patch: '2.2.32 · December 2026',
+            S: ['Sun', 'Hirara', 'Saber', 'Freya', 'Ling', 'Aulus', 'Nolan', 'Fredrinn'],
+            A: ['Julian', 'Yi Sun-Shin', 'Popol and Kupa', 'Alice', 'Lukas', 'Barats'],
+            C: ['Lancelot', 'Hayabusa'],
+        };
+        const metaTier = (name) => (JUNGLE_META.S.includes(name) ? 'S' : JUNGLE_META.A.includes(name) ? 'A' : JUNGLE_META.C.includes(name) ? 'C' : 'B');
+        // Points added to a counter-pick score (a full 5-enemy score runs about 25-50).
+        const META_BONUS = { S: 4, A: 2, B: 0, C: -3 };
+        // Blind picks rank on the average tier (about 5.5-7), so the meta leads there.
+        const META_BLIND = { S: 2, A: 1, B: 0, C: -1.5 };
+
         // What your teammates' picks lack. Needs at least 2 known teammates.
         const teamNeeds = (allyNames, profiles) => {
             if (!profiles) return null;
@@ -608,7 +625,8 @@
                         else { totalScore += TIER_WEIGHTS['B']; }
                     });
                     const fit = teamBonus(junglerName, team, profiles);
-                    return { name: junglerName, score: totalScore + fit.bonus, base: totalScore, bonus: fit.bonus, fills: fit.fills, matchupsKnown, data: junglerMatchups };
+                    const meta = metaTier(junglerName);
+                    return { name: junglerName, score: totalScore + fit.bonus + META_BONUS[meta], base: totalScore, bonus: fit.bonus, meta, metaBonus: META_BONUS[meta], fills: fit.fills, matchupsKnown, data: junglerMatchups };
                 });
                 scores.sort((a, b) => b.score - a.score);
                 return scores;
@@ -931,9 +949,9 @@
                                             <div className="flex items-center gap-12 short:gap-4 animate-scaleUp">
                                                 <div className="flex-1">
                                                     <div className="flex items-center gap-2 text-cyan-400 mb-2"><Icons.Crown size={18} /><span className="text-xs font-bold uppercase tracking-widest">{viewedHero ? 'Alternative Option' : 'Recommended Priority'}</span></div>
-                                                    <h1 className="text-5xl short:text-3xl font-black text-white mb-4 short:mb-2 tracking-tight">{currentDisplayHero.name}</h1>
+                                                    <h1 className="text-5xl short:text-3xl font-black text-white mb-4 short:mb-2 tracking-tight flex items-center gap-3">{currentDisplayHero.name}<span title={`Patch ${JUNGLE_META.patch}`} className={`text-xs font-bold px-2 py-0.5 rounded border ${currentDisplayHero.meta === 'S' ? 'border-cyan-400/60 text-cyan-300' : currentDisplayHero.meta === 'C' ? 'border-red-400/50 text-red-300' : 'border-white/20 text-gray-300'}`}>Meta {currentDisplayHero.meta}</span></h1>
                                                     <div className="grid grid-cols-2 gap-4 mb-6 short:gap-2 short:mb-3">
-                                                        <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Score</div><div className="text-2xl font-mono font-bold text-cyan-400">{currentDisplayHero.score}</div>{currentDisplayHero.bonus > 0 && <div className="text-[10px] text-gray-400 mt-0.5">matchups {currentDisplayHero.base} + team fit {currentDisplayHero.bonus}</div>}</div>
+                                                        <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Score</div><div className="text-2xl font-mono font-bold text-cyan-400">{currentDisplayHero.score}</div>{(currentDisplayHero.bonus > 0 || currentDisplayHero.metaBonus) ? <div className="text-[10px] text-gray-400 mt-0.5">matchups {currentDisplayHero.base}{currentDisplayHero.bonus > 0 ? ` + team fit ${currentDisplayHero.bonus}` : ''}{currentDisplayHero.metaBonus ? ` ${currentDisplayHero.metaBonus > 0 ? '+' : '−'} meta ${Math.abs(currentDisplayHero.metaBonus)}` : ''}</div> : null}</div>
                                                         <div className="bg-slate-800/50 p-3 rounded border border-white/5"><div className="text-[10px] text-gray-400 uppercase">Confidence</div><div className="text-2xl font-mono font-bold text-green-400">{Math.min(99, 50 + currentDisplayHero.matchupsKnown * 5)}%</div></div>
                                                     </div>
                                                     {currentDisplayHero.fills && currentDisplayHero.fills.length > 0 && <div className="flex flex-wrap gap-2 mb-3">{currentDisplayHero.fills.map(f => <span key={f} className="text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">Team fit: brings {f}</span>)}</div>}
