@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The page's file inputs say accept=".json" (backups) or accept="image/*" (hero pictures).
+     * The page's file inputs accept ".json" (backups) or images (hero pictures).
      * WebView's own createIntent() passes ".json" to Android as if it were a file type, which
      * matches no file at all, so the backup could never be picked. Build the request here instead.
      */
