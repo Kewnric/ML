@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
     private var checkOnResume = false
     private var availableApk: Updater.Release? = null
     private var pendingApk: Updater.Release? = null
+    /** Content build the page on screen was loaded with; a newer download isn't showing until a reload. */
+    private var shownWebVersion = 0
     private val updatePrefs by lazy { getSharedPreferences("updater_ui", MODE_PRIVATE) }
 
     private val pickFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -158,7 +160,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
-        web.loadUrl(Web.APP_URL)
+        loadContent()
         checkOnResume = intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)
     }
 
@@ -310,6 +312,8 @@ class MainActivity : ComponentActivity() {
             elevation = dp(6).toFloat()
             contentDescription = "Check for updates"
             setOnClickListener { checkForUpdates(manual = true) }
+            // Hidden recovery, for a content update that breaks the page: back to the pages inside the APK.
+            setOnLongClickListener { offerContentReset(); true }
         }
         updateDot = View(this).apply {
             background = GradientDrawable().apply {
@@ -326,7 +330,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Auto checks run quietly (at most hourly); a tap on ⟳ always checks and reports back. */
+    /**
+     * Auto checks run quietly (at most hourly) and leave a one-tap bar. A tap on ⟳ (or the overlay's
+     * "check for updates") applies whatever it finds right away: no second button to press.
+     */
     private fun checkForUpdates(manual: Boolean) {
         if (checking) {
             if (manual) toast("Already checking for updates…")
@@ -337,53 +344,76 @@ class MainActivity : ComponentActivity() {
         Updater.check(this) { outcome ->
             checking = false
             if (isFinishing || isDestroyed) return@check
+            // An earlier check may have downloaded content that isn't on screen yet.
+            val newer = Updater.activeWebVersion(this) > shownWebVersion
             when (outcome) {
-                is Updater.Outcome.UpToDate ->
-                    if (manual) showUpdateInfo("You have the latest version.")
-                is Updater.Outcome.WebUpdated -> {
-                    val build = outcome.release.webVersion
-                    showBanner("Updated to build $build. Reload to use it now.", "Reload") { reloadContent() }
-                    if (manual) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Updated to build $build")
-                            .setMessage("The new version is downloaded. Reload now? (The game overlay switches to it the next time you open its panel.)")
-                            .setPositiveButton("Reload") { _, _ -> reloadContent() }
-                            .setNegativeButton("Later", null)
-                            .show()
-                    }
-                }
                 is Updater.Outcome.ApkAvailable -> {
                     val r = outcome.release
                     availableApk = r
                     updateDot.visibility = View.VISIBLE
+                    if (newer && manual) loadContent()
                     showBanner("App update ${r.versionName} is ready.", "Update") { offerApk(r) }
                     if (manual) offerApk(r)
                 }
-                is Updater.Outcome.Failed ->
-                    if (manual) showUpdateInfo("Couldn't check for updates: ${outcome.message}")
+                is Updater.Outcome.Failed -> when {
+                    newer && manual -> applyContent()
+                    newer -> offerContent()
+                    manual -> showUpdateInfo("Couldn't check for updates: ${outcome.message}")
+                    else -> Unit
+                }
+                else -> when {
+                    newer && manual -> applyContent()
+                    newer -> offerContent()
+                    manual -> showUpdateInfo("You have the latest version.")
+                    else -> Unit
+                }
             }
         }
+    }
+
+    /** Show the downloaded content now. */
+    private fun applyContent() {
+        loadContent()
+        toast("Updated to build $shownWebVersion.")
+    }
+
+    /** After a quiet check: one tap applies it; otherwise the app uses it the next time it opens. */
+    private fun offerContent() {
+        showBanner("Update ready: build ${Updater.activeWebVersion(this)}.", "Apply") { applyContent() }
     }
 
     private fun showUpdateInfo(status: String) {
-        val downloaded = Updater.usingDownloadedContent(this)
-        val content = "build ${Updater.activeWebVersion(this)} (${if (downloaded) "downloaded update" else "built in"})"
         val dialog = AlertDialog.Builder(this)
             .setTitle("Updates")
-            .setMessage("$status\n\nApp: ${BuildConfig.VERSION_NAME}\nContent: $content\n\nUpdates come from this app's GitHub releases. New content is applied by itself; app updates need one tap to install.")
+            .setMessage("$status\n\nApp: ${BuildConfig.VERSION_NAME}\nContent: build $shownWebVersion\n\nUpdates come from this app's GitHub releases. New content is applied by itself; app updates need one tap to install.")
             .setPositiveButton("OK", null)
         availableApk?.let { r -> dialog.setNeutralButton("Install ${r.versionName}") { _, _ -> offerApk(r) } }
-        if (downloaded) {
-            dialog.setNegativeButton("Use built-in") { _, _ ->
-                Updater.resetWeb(this)
-                reloadContent()
-            }
-        }
         dialog.show()
     }
 
-    private fun reloadContent() {
+    /** Long-press on ⟳. Only for a content update that broke the page; the next check downloads it again. */
+    private fun offerContentReset() {
+        if (!Updater.usingDownloadedContent(this)) {
+            toast("Already using the pages that came with the app.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Reset the app's pages?")
+            .setMessage(
+                "Goes back from build ${Updater.activeWebVersion(this)} to build ${BuildConfig.VERSION_CODE}, the pages that came with this install. " +
+                    "Only needed if the app stopped working after an update. Your matchups are kept, and the next update check downloads the latest build again.",
+            )
+            .setPositiveButton("Reset") { _, _ ->
+                Updater.resetWeb(this)
+                loadContent()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun loadContent() {
         hideBanner()
+        shownWebVersion = Updater.activeWebVersion(this)
         web.loadUrl(Web.APP_URL)
     }
 

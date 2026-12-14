@@ -76,15 +76,16 @@ The app updates itself from this repo's **android-latest** release, which the bu
 
 - **Content updates install by themselves.** Almost everything lives in the app's pages (`index.html`, the
   overlay, the hero recogniser). When the app opens it checks (at most once an hour) and downloads the
-  newer pages in the background (about 100 KB). A bar at the top offers **Reload**; otherwise they're used
+  newer pages in the background (about 200 KB). A bar at the top offers **Apply**; otherwise they're used
   the next time the app or the overlay panel opens. Nothing is reinstalled.
 - **App updates take one tap.** When the Android part itself changed (Kotlin code, manifest, Gradle), the
   bar says *App update 1.0.N is ready* and the **⟳** button gets a red dot. Tap **Update**: the app
   downloads the new APK and Android asks you to confirm. The first time, Android also asks you to allow
   JunglerOS to **install unknown apps**. After installing, a notification takes you back in.
-- **⟳** (next to *Game overlay*) checks right away and shows which app and content build you have.
-  In the overlay: **Settings → check for updates**.
-- If a content update ever misbehaves, **⟳ → Use built-in** goes back to the pages inside the APK.
+- **⟳** (next to *Game overlay*) checks right away and applies what it finds in the same tap; if there's
+  nothing new it shows which app and content build you have. In the overlay: **Settings → check for updates**.
+- If a content update ever breaks the app, **press and hold ⟳** to go back to the pages inside the APK.
+  The next check downloads the latest again.
 
 Your matchups, learned hero pictures and overlay settings are kept through both kinds of update.
 Downloads are checked against the SHA-256 in `version.json` before anything is used, and Android only
