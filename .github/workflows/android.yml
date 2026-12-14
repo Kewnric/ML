@@ -1,0 +1,80 @@
+# Builds the JunglerOS Android app (APK) and publishes it as the "android-latest" release.
+# Runs whenever index.html or the Android project changes.
+name: Android APK
+
+on:
+  push:
+    paths:
+      - index.html
+      - android/**
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: android/web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build web assets (index.html + overlay)
+        working-directory: android/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Build APK
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # Surface the compiler errors as an annotation on the run.
+            msg=$(grep -E "^e: |error:|What went wrong|^> [^T]|Could not|FAILED|Exception:" build.log | head -n 60)
+            msg="${msg//'%'/'%25'}"; msg="${msg//$'\r'/}"; msg="${msg//$'\n'/'%0A'}"
+            echo "::error title=Gradle build failed::${msg}"
+            exit "$status"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/JunglerOS.apk"
+          echo "::notice title=APK built::$(du -h "$GITHUB_WORKSPACE/JunglerOS.apk" | cut -f1) from ${GITHUB_SHA::7}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JunglerOS-apk
+          path: JunglerOS.apk
+
+      - name: Publish "android-latest" release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag=android-latest
+          gh release delete "$tag" --cleanup-tag --yes || true
+          gh release create "$tag" JunglerOS.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "JunglerOS for Android (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7} on \`${GITHUB_REF_NAME}\`. Download **JunglerOS.apk** below on your phone and open it to install. See android/README.md for setup."

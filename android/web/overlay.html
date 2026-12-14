@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>JunglerOS Overlay</title>
+    <link rel="stylesheet" href="tailwind.css">
+    <style>
+        html, body { margin: 0; background: transparent; color: #f3f4f6; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .animate-fadeIn { animation: fadeIn 0.2s ease-out; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script src="react.production.min.js"></script>
+    <script src="react-dom.production.min.js"></script>
+    <script src="shared.js"></script>
+    <script src="overlay.js"></script>
+</body>
+</html>

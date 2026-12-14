@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+# Generated from ../index.html and web/overlay.jsx by web/build.mjs
+app/src/main/assets/web/
+web/node_modules/
