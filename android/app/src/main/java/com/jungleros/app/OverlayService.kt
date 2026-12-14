@@ -274,7 +274,7 @@ class OverlayService : Service() {
         web.settings.textZoom = 100
         web.setBackgroundColor(Color.TRANSPARENT)
         web.webViewClient = object : Web.AssetClient(ui) {
-            override fun onPageFinished(view: WebView, url: String) {
+            override fun onPageFinished(view: WebView, url: String?) {
                 pageReady = true
                 pushCaptureState()
             }
@@ -501,7 +501,7 @@ class OverlayService : Service() {
     }
 
     /** `window.Overlay` in overlay.jsx. Called on a WebView thread, so hop to the main thread. */
-    private inner class Bridge {
+    inner class Bridge {
         @JavascriptInterface
         fun scanNow() {
             main.post { scan(hidePanel = true, snapshot = false) }
