@@ -186,7 +186,7 @@ def reasons(j, e):
             add("Isolation", 0.4 * E["peel"],
                 "Domain cuts off their peel",
                 f"{e} protects carries, but Instant Domain pulls the target away from {e}.")
-        elif g(J, "burst") >= 2 and g(J, "tank") < 2:
+        elif g(J, "burst") >= 2 and g(J, "tank") < 2 and (g(J, "melee") or g(J, "gap") >= 2):
             add("Peel", -0.4 * J["burst"] * E["peel"],
                 ms,
                 f"{e}: {ml}, so {j}'s dive often fails to kill.",
@@ -289,6 +289,14 @@ def reasons(j, e):
         add("Range", 0.3 * J["kite"] * (2 - g(E, "slip")),
             "Kite them; they can't reach",
             f"{e} is melee with little mobility, and {j}'s range and slows keep it off.")
+
+    # 24. Healing undoes poke
+    if g(J, "poke") and g(E, "heal") >= 2:
+        ms, ml = mech(e, "heal")
+        add("Poke healed", -0.3 * J["poke"] * E["heal"],
+            "Healing undoes your poke",
+            f"{e}: {ml}, which undoes {j}'s damage from range.",
+            f"Poke when {e} is away or the heal is on cooldown; buy anti-heal.")
 
     # 20. Hanzo's body
     if g(J, "body") and g(E, "slip") >= 3 and g(E, "burst") >= 3:

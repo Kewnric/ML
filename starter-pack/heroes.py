@@ -33,7 +33,8 @@ Enemy tags
 Jungler-only ratings, besides the ones above: dash, prec (needs skillshots), pclick
 (point-and-click skills), gap (gap-close), early (+ strong early, - needs farm), ccimm
 (control immunity), proj (projectile damage), clones, cc, silence, drain (area drain that
-wins melee brawls), channel (damage that crowd control interrupts), melee, bladearmor,
+wins melee brawls), channel (damage that crowd control interrupts), poke (damage from range
+over time), melee, bladearmor,
 isolate (Yin's domain), body (Hanzo's body).
 """
 
@@ -199,6 +200,13 @@ MECH = {
     ("Selena", "plock"): ("Long-range arrow stun", "Abyssal Arrow stuns from long range"),
     ("Kalea", "plock"): ("Ult locks you down", "her single-target ultimate locks you down"),
     ("Julian", "plock"): ("Chained stun and pull", "his chain skills stun and pull"),
+    ("Guinevere", "plock"): ("Knock-up combo catches you", "her combo and Violet Requiem knock you airborne again and again"),
+    ("Badang", "plock"): ("Knocks you into walls", "his knock-backs stun you against walls"),
+    ("Silvanna", "plock"): ("Stun and cage lock you in", "her stun and the Imperial Justice cage lock you in place"),
+    ("Paquito", "plock"): ("Combo knocks you up", "his empowered combo knocks you airborne"),
+    ("Zilong", "plock"): ("Spear Flip throws you", "Spear Flip throws you behind him, away from your target"),
+    ("Arlott", "plock"): ("Dash stun catches you", "his dash stuns and he keeps dashing onto marked targets"),
+    ("Minotaur", "peel"): ("Knock-ups guard the carry", "his knock-ups and ultimate guard his carry"),
     ("Tigreal", "acc"): ("Implosion pulls divers in", "Implosion pulls and stuns everyone nearby"),
     ("Atlas", "acc"): ("Fatal Links drags you in", "Fatal Links drags the whole fight into a stun"),
     ("Akai", "acc"): ("Ult spins you away", "his ultimate spins you away from your target"),
@@ -277,14 +285,14 @@ JUNGLER_RAW = {
     "Alice":         "dash=2 prec=2 tank=2 sus=3 burst=1 antitank=1 gap=1 duel=2 cc=1 late=1 drain=3 channel=1 melee=1",
     "Alucard":       "dash=2 prec=1 squishy=1 tank=1 sus=3 burst=2 antitank=1 gap=2 early=1 duel=2 melee=1",
     "Karina":        "dash=2 pclick=2 squishy=2 burst=3 antitank=1 gap=2 early=1 duel=2 bladearmor=1 melee=1",
-    "Bane":          "prec=2 squishy=1 tank=1 burst=2 early=1 proj=1 kite=1 duel=1",
+    "Bane":          "prec=2 squishy=1 tank=1 burst=2 early=1 proj=1 kite=1 poke=2 duel=1",
     "Fanny":         "dash=3 prec=3 pclick=1 squishy=3 burst=3 gap=3 early=-1 duel=1 melee=1",
     "Hayabusa":      "dash=3 prec=2 pclick=1 squishy=2 burst=3 gap=3 ccimm=1 duel=2 melee=1",
     "Freya":         "dash=2 prec=1 pclick=1 squishy=1 tank=1 sus=1 shield=2 burst=2 antitank=1 gap=2 early=1 duel=2 melee=1",
     "Natalia":       "dash=1 prec=1 squishy=2 burst=2 gap=2 stealth=3 early=1 duel=1 silence=1 cc=1 melee=1",
     "Sun":           "dash=1 prec=1 pclick=1 squishy=1 tank=1 sus=1 burst=1 antitank=2 gap=1 clones=2 duel=2 melee=1",
     "Alpha":         "dash=2 prec=2 squishy=1 tank=1 sus=2 burst=2 antitank=1 gap=2 early=2 duel=2 melee=1",
-    "Yi Sun-Shin":   "dash=1 prec=2 squishy=2 burst=2 antitank=1 gap=1 proj=2 vision=2 kite=1 duel=1",
+    "Yi Sun-Shin":   "dash=1 prec=2 squishy=2 burst=2 antitank=1 gap=1 proj=2 vision=2 kite=1 poke=1 duel=1",
     "Roger":         "dash=2 prec=1 squishy=1 tank=1 sus=1 burst=2 gap=2 early=2 proj=1 kite=1 duel=2",
     "Harley":        "dash=1 prec=2 pclick=2 squishy=2 sus=1 shield=1 burst=3 gap=2 early=1 proj=1 duel=1",
     "Lancelot":      "dash=3 prec=2 squishy=2 burst=3 gap=3 early=1 ccimm=2 duel=1 melee=1",
@@ -296,7 +304,7 @@ JUNGLER_RAW = {
     "Ling":          "dash=3 prec=2 squishy=3 burst=3 gap=3 early=-1 ccimm=1 duel=1 melee=1",
     "Dyrroth":       "dash=2 prec=1 squishy=1 tank=1 sus=1 burst=2 antitank=2 gap=2 early=2 duel=3 melee=1",
     "Baxia":         "dash=1 prec=1 tank=3 sus=1 gap=2 early=2 antiheal=3 duel=1 cc=1 melee=1",
-    "Popol and Kupa": "prec=1 pclick=1 squishy=2 burst=1 early=1 proj=2 vision=2 kite=2 duel=1 cc=3",
+    "Popol and Kupa": "prec=1 pclick=1 squishy=2 burst=1 early=1 proj=2 vision=2 kite=2 poke=1 duel=1 cc=3",
     "Barats":        "prec=1 pclick=2 tank=3 sus=1 burst=1 gap=1 early=1 duel=2 cc=2 melee=1",
     "Aulus":         "dash=1 prec=1 squishy=1 tank=1 sus=1 burst=2 antitank=2 gap=1 early=-1 duel=3 late=1 melee=1",
     "Aamon":         "dash=1 prec=1 pclick=2 squishy=2 shield=1 burst=3 gap=2 stealth=2 duel=1 melee=1",

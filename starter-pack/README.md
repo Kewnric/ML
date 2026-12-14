@@ -16,7 +16,7 @@ and a tip.
 
 ## How the tiers are made
 
-Nothing here comes from win-rate statistics. Each tier is the sum of 24 scoring rules, each
+Nothing here comes from win-rate statistics. Each tier is the sum of 25 scoring rules, each
 one game mechanic, in `build.py`:
 
 | Rule | What it checks |
@@ -42,6 +42,7 @@ one game mechanic, in `build.py`:
 | Drain / Interrupted | Alice and Balmond against melee brawlers; crowd control that cuts their channelled damage |
 | Cleanse | Diggie's ultimate against junglers that win with crowd control |
 | Body exposed | heroes fast enough to reach Hanzo's body during his ultimate |
+| Poke healed | Estes, Floryn, Angela and other healers against poke junglers (Bane, Yi Sun-Shin, Popol and Kupa) |
 
 The ratings each rule reads are in `heroes.py`: 0–3 per mechanic for every enemy hero and
 every jungler, with the skill names used in the notes.
