@@ -3,6 +3,7 @@ export const Icon = ({ path, size = 24, className = "" }) => (
 );
 
 export const Icons = {
+    Play: (p) => <Icon {...p} path={<polygon points="6 3 20 12 6 21 6 3" fill="currentColor" />} />,
     Target: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></>} />,
     Layers: (p) => <Icon {...p} path={<><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></>} />,
     Zap: (p) => <Icon {...p} path={<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>} />,

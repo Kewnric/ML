@@ -457,6 +457,21 @@ export default function App() {
         onClick: () => { if (!held.current) native.checkUpdates(); held.current = false; },
     } : {};
 
+    // Top right: the update check and, the one thing to tap before a game, the overlay.
+    const nativeButtons = native && (
+        <>
+            <button type="button" {...updateButtonProps} title="Check for updates (hold to reset the app's pages)" aria-label="Check for updates"
+                className="relative btn btn-quiet !min-h-[2.25rem] !px-2">
+                <Icons.RotateCcw size={16} />
+                {appUpdate && <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-bad" aria-label={`Version ${appUpdate} is ready`} />}
+            </button>
+            <button type="button" onClick={() => native.startGameOverlay()} title="Start the game overlay and open Mobile Legends"
+                className="overlay-cta btn btn-primary !min-h-[2.5rem] !px-4 gap-2 text-[15px]">
+                <Icons.Play size={15} /> Game overlay
+            </button>
+        </>
+    );
+
     // The phone's Back button closes the top-most dialog, then goes back to the Draft tab.
     const closeTopDialog = () => {
         if (confirmRequest) setConfirmRequest(null);
@@ -489,19 +504,7 @@ export default function App() {
                         </button>
                     ))}
                 </div>
-                {native && (
-                    <div className="flex lg:flex-row short:flex-col items-center justify-center gap-2 px-2 py-1.5 lg:ml-auto short:mt-auto short:pb-2">
-                        <button type="button" onClick={() => native.startGameOverlay()} title="Start the game overlay" aria-label="Start the game overlay"
-                            className="btn btn-primary !min-h-[2.25rem] !px-2.5 short:!px-0 short:w-12 short:flex-col short:!gap-0.5 short:!min-h-[2.75rem]">
-                            <Icons.Target size={16} /><span className="text-[12px] short:text-[9.5px] leading-none">Overlay</span>
-                        </button>
-                        <button type="button" {...updateButtonProps} title="Check for updates (hold to reset the app's pages)" aria-label="Check for updates"
-                            className="relative btn btn-quiet !min-h-[2.25rem] !px-2 short:w-12">
-                            <Icons.RotateCcw size={16} />
-                            {appUpdate && <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-bad" aria-label={`Version ${appUpdate} is ready`} />}
-                        </button>
-                    </div>
-                )}
+                {native && <div className="hidden lg:flex items-center gap-2 lg:ml-auto">{nativeButtons}</div>}
                 <div className={`hidden lg:block relative ${native ? '' : 'ml-auto'}`}>
                     <button type="button" aria-expanded={themeMenuOpen} onClick={() => setThemeMenuOpen((open) => !open)} className="btn btn-quiet"><Icons.Palette size={16} /> Theme</button>
                     {themeMenuOpen && (
@@ -516,6 +519,15 @@ export default function App() {
             </nav>
 
             <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {native && (
+                <header className="lg:hidden shrink-0 flex items-center justify-between gap-3 px-3 py-1.5 short:py-1 bg-ink-2 border-b border-line">
+                    <span className="flex items-center gap-2">
+                        <span className="pentagon w-5 h-5 bg-accent" aria-hidden="true" />
+                        <span className="display text-lg tracking-wide">Jungler<span className="text-accent">OS</span></span>
+                    </span>
+                    <div className="flex items-center gap-2">{nativeButtons}</div>
+                </header>
+            )}
             {notice && (
                 <div role="alert" className="shrink-0 border-b border-accent bg-ink-3 text-fg text-sm short:text-xs px-3 lg:px-5 py-2 short:py-1 flex items-center justify-between gap-4 short:gap-2">
                     <span className="flex items-center gap-2"><Icons.Info size={15} className="shrink-0 text-accent" /> {notice}</span>

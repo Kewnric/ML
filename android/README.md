@@ -19,7 +19,7 @@ jungler from your own tier lists, without leaving the game.
   research-based tiers and tips for 45 junglers against every hero (see `starter-pack/README.md`).
 - Only some matchups rated? **Settings → Load starter pack** fills every matchup you haven't rated. Your own
   ratings, direct or from a skill group, are kept.
-- Tap **Overlay** (in the menu rail on the left). Allow, in order:
+- Tap **▶ Game overlay** (the glowing button at the top right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
   3. **Screen capture**: pick **Entire screen**. This lets it see the draft. Choose **Manual only** if you'd rather tap heroes in yourself.
@@ -83,7 +83,7 @@ math, and **Settings → Meta tiers** turns it off.
 ## Screen and pictures
 
 - The app is landscape-only and uses the whole screen (swipe from an edge to see the status bar). On a phone
-  held sideways the menu becomes a rail on the left (with **Overlay** and **⟳** at its foot), notices take one
+  held sideways the menu becomes a rail on the left (**▶ Game overlay** and **⟳** stay at the top right), notices take one
   line, and the draft board is compact and scrolls away, so your options show on the first screen.
 - Hero portraits load from Moonton's site. If one can't load, the hero's icon from the Mobile Legends wiki is used
   instead (`src/data/wikiIcons.js`, refreshed by `tools/hero_icons.py`). The pages send no referrer
@@ -121,7 +121,7 @@ The app updates itself from this repo's **android-latest** release, which the bu
   bar says *App update 1.0.N is ready* and the **⟳** button gets a red dot. Tap **Update**: the app
   downloads the new APK and Android asks you to confirm. The first time, Android also asks you to allow
   JunglerOS to **install unknown apps**. After installing, a notification takes you back in.
-- **⟳** (at the foot of the menu rail, under **Overlay**) checks right away and applies what it finds in the same tap; if there's
+- **⟳** (top right, next to **▶ Game overlay**) checks right away and applies what it finds in the same tap; if there's
   nothing new it shows which app and content build you have. In the overlay: **Settings → check for updates**.
 - If a content update ever breaks the app, **press and hold ⟳** to go back to the pages inside the APK.
   The next check downloads the latest again.
