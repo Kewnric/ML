@@ -1,15 +1,27 @@
 /* JunglerOS in-game overlay: the floating panel shown over Mobile Legends.
  *
- * Globals from shared.js (sliced out of ../../index.html at build time):
- *   Icon, Icons, HERO_ROLES, RAW_HERO_DATA, TIERS, TIER_WEIGHTS, TIER_COLORS, ALL_HEROES,
- *   withAddedJunglers, loadHeroProfiles, teamNeeds, teamBonus, NEED_TEXT, objectiveRanking
- * and window.JOSVision from vision.js (recognises heroes by their picture).
+ * Built with Vite from the app's own modules (src/): heroes, saved data (jungleros_data_v2), tier lists and
+ * scoring are the same code the app runs, so the overlay ranks junglers exactly like the Draft screen.
+ * window.JOSVision (vision.js, a plain script loaded first) recognises heroes by their picture.
  *
  * The Android side (OverlayService.kt) exposes `window.Overlay` and sends screen images
- * to `window.JOS.onFrame`. Matchup data is read from the same localStorage the main app
- * writes, so edits in the app show up here.
+ * to `window.JOS.onFrame`. Saved data is read from the same localStorage the app writes, so edits in
+ * the app show up here.
  */
-const { useState, useEffect, useMemo, useRef } = React;
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import ReactDOM from 'react-dom/client';
+import { HERO_BY_ID, HEROES } from '../../../src/data/heroes.js';
+import { JUNGLE_META } from '../../../src/data/meta.js';
+import { findHeroId } from '../../../src/lib/heroIds.js';
+import { DEFAULT_DRAFT_PREFERENCES, isDraftPreferences, normalizeDraftPreferences } from '../../../src/lib/draft.js';
+import { STORAGE_KEYS, loadSave } from '../../../src/lib/saveData.js';
+import { scoreJunglers } from '../../../src/lib/scoring.js';
+import { allEffectiveTiers } from '../../../src/lib/skillGroups.js';
+import { hasNoRatings } from '../../../src/lib/starterPack.js';
+import { createSafeStorage } from '../../../src/lib/storage.js';
+import { Icon, Icons, HERO_ROLES, ALL_HEROES, TIER_COLORS, heroPictures } from './compat.jsx';
+import './overlay.css';
+
 const V = window.JOSVision;
 
 // ------------------------------------------------------------------ native bridge
@@ -55,9 +67,6 @@ const XIcons = {
 
 // ------------------------------------------------------------------ storage
 const KEYS = {
-    matchup: 'moba_matchup_data_v1',
-    junglers: 'moba_jungler_list_v1',
-    images: 'moba_custom_images_v1',
     settings: 'jos_overlay_settings_v2',
 };
 const readJSON = (key, fallback) => {
@@ -68,14 +77,26 @@ const readJSON = (key, fallback) => {
         return fallback;
     }
 };
+// The app's saved data and draft settings, read the way the app reads them (an older save is upgraded the
+// same way). Heroes are ids there; the overlay works with names, so `junglerList` holds the roster's names.
 const loadData = () => {
-    const list = withAddedJunglers(readJSON(KEYS.junglers, null));
+    const storage = createSafeStorage(() => window.localStorage);
+    let data;
+    try {
+        ({ data } = loadSave(storage));
+    } catch (e) {
+        data = { version: 2, junglers: [], matchups: {} };
+    }
+    const prefs = normalizeDraftPreferences(storage.read(STORAGE_KEYS.preferences, DEFAULT_DRAFT_PREFERENCES, isDraftPreferences));
     return {
-        matchupData: readJSON(KEYS.matchup, {}) || {},
-        junglerList: Array.isArray(list) && list.length ? list : RAW_HERO_DATA[HERO_ROLES.JUNGLE],
-        customImages: readJSON(KEYS.images, {}) || {},
+        save: data,
+        prefs,
+        tiersByJungler: allEffectiveTiers(data),
+        junglerList: data.junglers.map((id) => (HERO_BY_ID[id] ? HERO_BY_ID[id].name : null)).filter(Boolean),
     };
 };
+const ALL_HERO_IDS = HEROES.map((hero) => hero.id);
+const nameOf = (id) => (HERO_BY_ID[id] ? HERO_BY_ID[id].name : id);
 const loadSettings = () => {
     const s = readJSON(KEYS.settings, {}) || {};
     return {
@@ -108,40 +129,41 @@ const isHero = (label) => !!label && label !== V.EMPTY && label !== V.UNKNOWN;
 const normKey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
 // ------------------------------------------------------------------ recommendations
-// Same scoring as the Draft Lab: sum of tier weights vs each enemy, unknown matchup = B,
-// plus points for covering what your team lacks (hero-profiles.json, when it has loaded).
-const recommend = (draft, data, profiles = null) => {
+// The Draft screen's scoring (src/lib/scoring.js): viability from your tier lists and comfort, plus the meta
+// when meta tiers are on. Before the first enemy pick it's the blind-pick order.
+const recommend = (draft, data) => {
     const enemies = draft.enemy.map((e) => e.name);
-    const team = teamNeeds(draft.ally.map((a) => a.name), profiles);
     const takenBy = {};
     ZONES.forEach((z) => draft[z].forEach((e) => { takenBy[e.name] = takenBy[e.name] || z; }));
-    const pool = data.junglerList.filter((n) => !takenBy[n]);
     const unavailable = data.junglerList.filter((n) => takenBy[n]).map((n) => ({ name: n, zone: takenBy[n] }));
-    const blind = enemies.length === 0;
-    const rows = pool.map((name) => {
-        const mu = data.matchupData[name] || {};
-        const fit = teamBonus(name, team, profiles);
-        const meta = metaTier(name);
-        if (!blind) {
-            let score = 0;
-            let known = 0;
-            const vs = enemies.map((en) => {
-                const m = mu[en];
-                if (m) known++;
-                const tier = m && TIER_WEIGHTS[m.tier] ? m.tier : 'B';
-                score += TIER_WEIGHTS[tier];
-                return { enemy: en, tier, known: !!m, note: m && m.quickNote, comment: m && m.comment };
-            });
-            return { name, score: score + fit.bonus + META_BONUS[meta], base: score, bonus: fit.bonus, meta, metaBonus: META_BONUS[meta], fills: fit.fills, known, vs, conf: Math.min(99, 50 + known * 5) };
-        }
-        // Blind pick: the current meta first, then the average tier across every ranked matchup
-        // (team fit scaled to that average).
-        const ranked = Object.values(mu).filter((m) => TIER_WEIGHTS[m.tier]);
-        const avg = ranked.length ? ranked.reduce((acc, m) => acc + TIER_WEIGHTS[m.tier], 0) / ranked.length : 0;
-        return { name, score: Math.round((avg + fit.bonus / 5 + META_BLIND[meta]) * 10) / 10, bonus: fit.bonus, meta, fills: fit.fills, known: ranked.length, vs: [], conf: null };
+    const ids = (list) => list.map((e) => findHeroId(e.name)).filter(Boolean);
+    const comfort = data.save.comfort || {};
+    const result = scoreJunglers({
+        junglerIds: data.save.junglers,
+        enemyIds: ids(draft.enemy),
+        unavailableIds: [...ids(draft.ban), ...ids(draft.ally)],
+        tiersByJungler: data.tiersByJungler,
+        matchups: data.save.matchups,
+        comfort,
+        comfortWeight: data.prefs.comfortWeight,
+        onlyPool: data.prefs.onlyPool && Object.keys(comfort).length > 0,
+        heroIds: ALL_HERO_IDS,
+        useMeta: data.prefs.metaTiers,
     });
-    rows.sort((a, b) => b.score - a.score || b.known - a.known || a.name.localeCompare(b.name));
-    return { rows, blind, unavailable, enemies, team, objectives: objectiveRanking(rows, enemies, profiles) };
+    const blind = result.mode === 'waiting';
+    const rows = blind
+        ? result.blind.map((e) => ({ name: nameOf(e.id), id: e.id, score: Math.round(e.total), meta: e.meta, known: e.rated, vs: [], entry: e }))
+        : result.ranked.map((e) => ({
+            name: nameOf(e.id),
+            id: e.id,
+            score: Math.round(e.total),
+            grade: e.grade,
+            meta: e.meta,
+            known: e.coverage.rated,
+            vs: e.matchups.map((m) => ({ enemy: nameOf(m.enemyId), tier: m.tier || 'B', known: !!m.tier, note: m.quickNote, comment: m.comment })),
+            entry: e,
+        }));
+    return { rows, blind, unavailable, enemies };
 };
 
 const badgeText = (recs, draft, unknownEnemies, hasData, loading) => {
@@ -261,62 +283,22 @@ const ManualChips = ({ names, zone, images, onRemove }) => names.length > 0 && (
     </div>
 );
 
-// ------------------------------------------------------------------ Lord & Turtle
-const Pips = ({ n }) => (
-    <span className="flex gap-px">{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-1.5 h-1.5 rounded-sm ${i <= n ? 'bg-amber-400' : 'bg-white/15'}`} />)}</span>
-);
-
-/** Who secures Lord and Turtle better: your top 5 picks against the enemy's best securer. */
-function ObjectiveBlock({ obj, images, onDetail }) {
-    if (!obj || !obj.list.length) return null;
-    const first = obj.first;
-    const alts = [obj.swap, obj.reach].filter(Boolean);
-    return (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-1.5">
-            <div className="flex items-center justify-between">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-amber-300 flex items-center gap-1"><Icons.Crown size={10} /> Lord &amp; Turtle</span>
-                {obj.threat && <span className="text-[9px] text-red-300 flex items-center gap-1">Theirs: {obj.threat.name} <Pips n={obj.threat.secure} /></span>}
-            </div>
-            <div className="mt-1 space-y-0.5">
-                {obj.list.map((o) => (
-                    <button key={o.name} onClick={() => onDetail(o.name)} className={`w-full flex items-center gap-1 rounded px-1 py-0.5 text-left active:bg-slate-700 ${obj.swap && obj.swap.name === o.name ? 'bg-amber-500/15' : ''}`}>
-                        <span className="text-[9px] font-mono text-gray-500 w-4">{o.rank}.</span>
-                        <Avatar name={o.name} size={16} images={images} />
-                        <span className="text-[10px] text-white w-16 truncate">{o.name}</span>
-                        <Pips n={o.secure} />
-                        <span className="flex-1 text-[9px] text-gray-400 truncate">{o.how}</span>
-                        {o.edge != null && <span className={`text-[9px] font-bold ${o.edge > 0 ? 'text-emerald-300' : o.edge < 0 ? 'text-red-300' : 'text-gray-400'}`}>{o.edge > 0 ? `+${o.edge}` : o.edge}</span>}
-                    </button>
-                ))}
-            </div>
-            {alts.map((alt) => (
-                <button key={alt.name} onClick={() => onDetail(alt.name)} className="w-full text-left text-[10px] text-amber-200 mt-1 leading-snug">
-                    <b>{alt.name}</b> (#{alt.rank}, {alt.secure}/5) secures objectives better than {first.name}{obj.threat ? (alt.secure > obj.threat.secure ? ` and beats ${obj.threat.name}` : ` and matches ${obj.threat.name}`) : ''}. Worth the swap if Lord fights decide the game.
-                </button>
-            ))}
-            {obj.outclassed && (
-                <div className="text-[10px] text-red-200 mt-1 leading-snug">No close pick out-secures {obj.threat.name}. Ward the pit, save CC for their Retribution and trade objectives elsewhere.</div>
-            )}
-        </div>
-    );
-}
-
 // ------------------------------------------------------------------ main view
 function MainView({ draft, recs, data, images, hasData, loading, slots, capture, scan, unknownEnemies, onSlot, onAdd, onRemoveManual, onDetail, onReset }) {
     const top = recs.rows[0];
     const alts = recs.rows.slice(1, 9);
     const g = (name) => slots.filter((s) => s.group === name);
     const reading = capture.available;
-    const header = !recs.blind ? 'Pick this jungler' : 'Best pick in this patch';
+    const header = !recs.blind ? 'Pick this jungler' : 'Best blind pick';
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
             {!hasData && loading ? (
-                <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2 text-[11px] font-bold text-cyan-200">Loading the starter pack…</div>
+                <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2 text-[11px] font-bold text-cyan-200">Loading your tier lists…</div>
             ) : !hasData ? (
                 <div className="rounded-xl border border-yellow-400/40 bg-yellow-400/10 p-2">
-                    <div className="text-[12px] font-black text-yellow-200 leading-tight">No matchups in the app yet</div>
+                    <div className="text-[12px] font-black text-yellow-200 leading-tight">Nothing rated in the app yet</div>
                     <div className="text-[10px] text-yellow-100/80 leading-snug mt-0.5">
-                        Picks are ranked from your matchup list. Open the app and tap <b>Data Hub → Load Starter Pack</b>, restore your backup, or rank matchups in <b>Database</b>.
+                        Picks are ranked from your tier lists. Open the app and tap <b>Settings → Load starter pack</b>, restore your backup, or rate matchups in <b>Tier lists</b>.
                     </div>
                     <button onClick={() => native('openApp')} className="mt-1.5 w-full py-1 rounded-md bg-yellow-500/80 text-slate-900 text-[10px] font-bold uppercase">Open the app</button>
                 </div>
@@ -334,9 +316,9 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                             </div>
                         </div>
                         <div className="text-right">
-                            <div className="text-[8px] text-gray-400 uppercase">{recs.blind ? 'Rating' : 'Score'}</div>
+                            <div className="text-[8px] text-gray-400 uppercase">{recs.blind ? 'Blind' : 'Viability'}</div>
                             <div className="font-mono font-bold text-cyan-400 text-base leading-none">{top.score}</div>
-                            {top.conf != null && <div className="text-[8px] text-green-400 mt-0.5">{top.conf}% conf</div>}
+                            {!recs.blind && <div className="text-[8px] text-gray-400 mt-0.5">{top.known}/{top.vs.length} rated</div>}
                         </div>
                     </div>
                     {top.vs.length > 0 && (
@@ -351,10 +333,7 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                     {top.vs.filter((v) => v.note).map((v) => (
                         <div key={`n${v.enemy}`} className="text-[10px] text-yellow-300 italic mt-1 leading-tight">vs {v.enemy}: &ldquo;{v.note}&rdquo;</div>
                     ))}
-                    {top.fills && top.fills.length > 0 && (
-                        <div className="text-[10px] text-amber-300 mt-1 leading-tight">Team fit +{top.bonus}: brings {top.fills.join(', ')}</div>
-                    )}
-                    {recs.blind && <div className="text-[9px] text-gray-500 mt-1 leading-tight">No enemy picks known yet: ranked by the patch {JUNGLE_META.patch} meta, then matchups against every hero.</div>}
+                    {recs.blind && <div className="text-[9px] text-gray-500 mt-1 leading-tight">No enemy picks known yet: ranked on each jungler's whole tier list and your comfort{data.prefs.metaTiers ? `, plus the patch ${JUNGLE_META.patch} meta` : ''}.</div>}
                 </button>
             ) : (
                 <div className="rounded-xl border border-white/10 p-3 text-center text-gray-500 text-[10px]">Every jungler in your roster is banned or picked.</div>
@@ -418,12 +397,6 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
                 <ManualChips names={draft.manual.ally} zone="ally" images={images} onRemove={onRemoveManual} />
             </div>
 
-            {recs.team && (
-                <div className="text-[10px] text-amber-300 leading-snug">Your team lacks {recs.team.needs.map((n) => NEED_TEXT[n]).join(' and ')}, so picks that bring it score higher.</div>
-            )}
-
-            {hasData && <ObjectiveBlock obj={recs.objectives} images={images} onDetail={onDetail} />}
-
             {recs.unavailable.length > 0 && (
                 <div className="text-[9px] text-gray-500 leading-snug">
                     Skipped (taken): {recs.unavailable.map((u) => u.name).join(', ')}
@@ -449,9 +422,8 @@ function MainView({ draft, recs, data, images, hasData, loading, slots, capture,
 function HeroGrid({ data, images, onPick, marks = {}, dim = null, autoFocus = false }) {
     const [query, setQuery] = useState('');
     const [role, setRole] = useState('All');
-    let heroes = ALL_HEROES.filter((h) => h.name !== 'Unpicked');
-    data.junglerList.forEach((n) => { if (!heroes.find((h) => h.name === n)) heroes.push({ name: n, role: HERO_ROLES.JUNGLE }); });
-    if (role !== 'All') heroes = heroes.filter((h) => h.role === role || (role === HERO_ROLES.JUNGLE && data.junglerList.includes(h.name)));
+    let heroes = ALL_HEROES;
+    if (role !== 'All') heroes = heroes.filter((h) => h.lanes.includes(role) || (role === HERO_ROLES.JUNGLE && data.junglerList.includes(h.name)));
     if (query) heroes = heroes.filter((h) => normKey(h.name).includes(normKey(query)));
     heroes = [...heroes].sort((a, b) => (dim ? (dim.has(a.name) ? 1 : 0) - (dim.has(b.name) ? 1 : 0) : 0) || a.name.localeCompare(b.name));
     return (
@@ -561,37 +533,40 @@ function TeachView({ slot, data, images, suggestions, taken, progress, onTeach, 
 }
 
 // ------------------------------------------------------------------ matchup detail
-function DetailView({ name, recs, data, images, profiles, onBack }) {
+function DetailView({ name, recs, data, images, onBack }) {
     const row = recs.rows.find((r) => r.name === name);
-    const obj = profiles && profiles.objective[name];
-    const threat = recs.objectives && recs.objectives.threat;
-    const mu = data.matchupData[name] || {};
-    const vs = row && row.vs.length ? row.vs : Object.entries(mu).map(([enemy, m]) => ({ enemy, tier: m.tier, known: true, note: m.quickNote, comment: m.comment }));
+    const id = findHeroId(name);
+    const tiers = (id && data.tiersByJungler[id]) || {};
+    const notes = (id && data.save.matchups[id]) || {};
+    // Against the enemy picks when there are some; otherwise every hero you rated for this jungler.
+    const vs = row && row.vs.length ? row.vs : Object.entries(tiers)
+        .map(([enemyId, rating]) => ({ enemy: nameOf(enemyId), tier: rating.tier, known: true, note: (notes[enemyId] || {}).quickNote, comment: (notes[enemyId] || {}).comment }))
+        .sort((a, b) => 'SABCD'.indexOf(a.tier) - 'SABCD'.indexOf(b.tier) || a.enemy.localeCompare(b.enemy));
+    const e = row && row.entry;
     return (
         <div className="p-2 space-y-2 animate-fadeIn">
             <BackBtn onClick={onBack} />
             <div className="flex items-center gap-2">
                 <Avatar name={name} size={48} images={images} />
-                <div>
-                    <div className="text-lg font-black text-white leading-tight">{name}</div>
-                    {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Rating' : 'Score'} <span className="text-cyan-400 font-mono">{row.score}</span>{row.conf != null && <> · {row.conf}% confidence</>}</div>}
-                    {row && row.bonus > 0 && <div className="text-[10px] text-amber-300">Team fit +{row.bonus}: brings {row.fills.join(', ')}</div>}
+                <div className="min-w-0">
+                    <div className="flex items-center gap-1.5"><span className="text-lg font-black text-white leading-tight">{name}</span><MetaChip tier={row && row.meta} /></div>
+                    {row && <div className="text-[10px] text-gray-400">{recs.blind ? 'Blind pick' : 'Viability'} <span className="text-cyan-400 font-mono">{row.score}</span>{e && e.comfort ? ` · comfort ${e.comfort}/5` : ''}</div>}
+                    {e && !recs.blind && (
+                        <div className="text-[9px] text-gray-500 leading-tight">Matchups {e.matchupScore} · comfort {e.comfortScore}{e.meta ? ` · meta ${e.metaPoints > 0 ? '+' : ''}${e.metaPoints}` : ''}</div>
+                    )}
+                    {e && recs.blind && (
+                        <div className="text-[9px] text-gray-500 leading-tight">Tier list avg {Math.round(e.overall)} ({e.rated} rated) · comfort {e.comfortScore}{e.meta ? ` · meta ${e.metaPoints > 0 ? '+' : ''}${e.metaPoints}` : ''}</div>
+                    )}
                 </div>
             </div>
-            {profiles && (
-                <div className="rounded-lg bg-amber-500/5 border border-amber-500/30 p-1.5 text-[10px]">
-                    <div className="flex items-center gap-1.5"><span className="text-amber-300 font-bold uppercase tracking-wide text-[9px]">Lord &amp; Turtle</span><Pips n={obj ? obj[0] : 0} /><span className="text-gray-400">{obj ? obj[0] : 0}/5</span></div>
-                    <div className="text-gray-300 mt-0.5">{obj ? obj[1] : 'No special tools for objectives'}{threat && threat.name !== name ? ` · theirs: ${threat.name} ${threat.secure}/5` : ''}</div>
-                </div>
-            )}
-            {vs.length === 0 && <div className="text-[10px] text-gray-500">No matchups ranked for {name} yet.</div>}
+            {vs.length === 0 && <div className="text-[10px] text-gray-500">No matchups rated for {name} yet.</div>}
             {vs.map((v) => (
                 <div key={v.enemy} className="rounded-lg bg-slate-800/70 border border-white/5 p-1.5">
                     <div className="flex items-center gap-1.5">
                         <Avatar name={v.enemy} size={22} images={images} />
                         <span className="flex-1 text-[11px] text-white">vs {v.enemy}</span>
                         <TierChip tier={v.tier} faded={!v.known} />
-                        {!v.known && <span className="text-[8px] text-gray-500">unranked</span>}
+                        {!v.known && <span className="text-[8px] text-gray-500">unrated</span>}
                     </div>
                     {v.note && <div className="text-[10px] text-yellow-300 italic mt-1">&ldquo;{v.note}&rdquo;</div>}
                     {v.comment && <div className="text-[10px] text-gray-300 mt-1 whitespace-pre-wrap leading-snug">{v.comment}</div>}
@@ -777,7 +752,6 @@ function OverlayApp() {
     const [teachId, setTeachId] = useState(null);
     const [detail, setDetail] = useState(null);
     const [active, setActive] = useState(false);
-    const [profiles, setProfiles] = useState(null);
     const busy = useRef(false);
     const lastVisibleAt = useRef(0);
     const slotsKey = useRef('');
@@ -786,10 +760,10 @@ function OverlayApp() {
     const heroThumbs = useMemo(() => engine.heroThumbs(), [engine, learnedVersion]);
     const images = useMemo(() => {
         const out = {};
-        const names = new Set([...Object.keys(HERO_ICON_PATHS), ...Object.keys(heroThumbs), ...Object.keys(data.customImages)]);
-        names.forEach((n) => { out[n] = [data.customImages[n], getHeroImage(n), heroThumbs[n]].filter(Boolean); });
+        const names = new Set([...ALL_HEROES.map((h) => h.name), ...Object.keys(heroThumbs)]);
+        names.forEach((n) => { out[n] = [...heroPictures(n), heroThumbs[n]].filter(Boolean); });
         return out;
-    }, [heroThumbs, data.customImages]);
+    }, [heroThumbs]);
     const learnedCount = useMemo(() => engine.refs().length, [engine, learnedVersion]);
     // Built-in hero pictures (hero-lib.*): loaded once, shown in settings.
     const [library, setLibrary] = useState(null);
@@ -809,18 +783,10 @@ function OverlayApp() {
         };
     }, [slots, manual]);
     const unknownEnemies = slots.filter((s) => s.group === 'pickE' && s.label === V.UNKNOWN && !s.covered).length;
-    const recs = useMemo(() => recommend(draft, data, profiles), [draft, data, profiles]);
-    useEffect(() => { loadHeroProfiles().then(setProfiles); }, []);
-    // A fresh install has no matchups: load the bundled starter pack instead of asking the
-    // player to open the app first.
-    const [autoLoading, setAutoLoading] = useState(() => !hasMatchups(data.matchupData));
-    const tryAutoLoad = () => {
-        if (hasMatchups(loadData().matchupData)) { setAutoLoading(false); return; }
-        setAutoLoading(true);
-        autoLoadStarterPack().then(() => { setData(loadData()); setAutoLoading(false); });
-    };
-    useEffect(tryAutoLoad, []);
-    const hasData = hasMatchups(data.matchupData);
+    const recs = useMemo(() => recommend(draft, data), [draft, data]);
+    // The app loads the starter pack by itself when it first opens; the overlay only reads what the app saved.
+    const autoLoading = false;
+    const hasData = !hasNoRatings(data.save);
 
     useEffect(() => { localStorage.setItem(KEYS.settings, JSON.stringify(settings)); }, [settings]);
     useEffect(() => { native('setBadge', badgeText(recs, draft, unknownEnemies, hasData, autoLoading)); }, [recs, draft, unknownEnemies, hasData, autoLoading]);
@@ -839,7 +805,7 @@ function OverlayApp() {
     };
 
     useBus('capture', (c) => setCapture(c || { available: false }));
-    useBus('shown', () => { setData(loadData()); tryAutoLoad(); });
+    useBus('shown', () => setData(loadData()));
     useEffect(() => {
         const onStorage = () => setData(loadData());
         window.addEventListener('storage', onStorage);
@@ -974,7 +940,7 @@ function OverlayApp() {
                 )}
                 {view === 'add' && <AddView target={addTarget} setTarget={setAddTarget} draft={draft} data={data} images={images} onAdd={addManual} onDone={() => setView('main')} />}
                 {view === 'teach' && <TeachView slot={teachSlot} data={data} images={images} suggestions={teachSuggestions} taken={teachTaken} progress={teachProgress} onTeach={teach} onSkip={skipTeach} onBack={() => setView('main')} />}
-                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} profiles={profiles} onBack={() => setView('main')} />}
+                {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} onBack={() => setView('main')} />}
                 {view === 'settings' && (
                     <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} library={library} onLearned={() => setView('learned')} onBack={() => setView('main')} />
                 )}

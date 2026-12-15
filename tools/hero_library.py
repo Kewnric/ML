@@ -42,7 +42,8 @@ from PIL import Image
 API = 'https://mobile-legends.fandom.com/api.php'
 UA = 'JunglerOS-research/1.0 (personal matchup tool)'
 ROOT = Path(__file__).resolve().parent.parent
-INDEX = ROOT / 'index.html'
+HEROES = ROOT / 'src' / 'data' / 'heroes.js'
+ICONS = ROOT / 'src' / 'data' / 'wikiIcons.js'
 OUT = ROOT / 'android' / 'web'
 
 # ----------------------------------------------------------------------------- features
@@ -152,11 +153,10 @@ def api(**params):
 
 
 def hero_ids():
-    """App hero name -> wiki hero number, from the icon list in index.html (tools/hero_icons.py)."""
-    src = INDEX.read_text(encoding='utf-8')
-    block = src[src.index('const HERO_ICON_PATHS'):src.index('// HERO_ICONS:END')]
-    paths = dict(re.findall(r'"([^"]+)": "([^"]+)"', block))
-    return {name: re.search(r'/Hero(\d+)1-icon', p).group(1) for name, p in paths.items()}
+    """App hero name -> wiki hero number, from the backup icons in src/data/wikiIcons.js (tools/hero_icons.py)."""
+    names = dict(re.findall(r'\{ id: "([^"]+)", apiId: \d+, name: "([^"]+)"', HEROES.read_text(encoding='utf-8')))
+    paths = dict(re.findall(r'"([^"]+)": "([^"]+)"', ICONS.read_text(encoding='utf-8')))
+    return {names[hero_id]: re.search(r'/Hero(\d+)1-icon', p).group(1) for hero_id, p in paths.items() if hero_id in names}
 
 
 PICTURE = re.compile(r'Hero(\d+)((?:-color\d+)?)-(icon|portrait)((?:_\([^)]*\))?)\.png')

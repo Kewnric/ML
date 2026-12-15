@@ -1,11 +1,11 @@
-"""Refresh the hero icon list in index.html from the Mobile Legends wiki (mobile-legends.fandom.com).
+"""Refresh the backup hero icons (src/data/wikiIcons.js) from the Mobile Legends wiki (mobile-legends.fandom.com).
 
-Each hero page's portrait is named Hero<id><skin>-portrait.png; the matching square icon
-is Hero<id><skin>-icon.png (sometimes a redirect to an older file). This looks both up and
-writes the image paths between the HERO_ICONS markers in index.html, so the app loads icons
-straight from the wiki.
+The app shows the official portraits and falls back to these when one can't load; tools/hero_library.py also reads
+the wiki hero numbers from them. Each hero page's portrait is named Hero<id><skin>-portrait.png; the matching
+square icon is Hero<id><skin>-icon.png (sometimes a redirect to an older file). This looks both up and writes the
+image paths between the HERO_ICONS markers, keyed by the hero ids in src/data/heroes.js.
 
-    python3 tools/hero_icons.py            # rewrite index.html
+    python3 tools/hero_icons.py            # rewrite src/data/wikiIcons.js
     python3 tools/hero_icons.py --check    # only report heroes without an icon
 """
 import json
@@ -19,7 +19,8 @@ from pathlib import Path
 API = 'https://mobile-legends.fandom.com/api.php'
 UA = 'JunglerOS-research/1.0 (personal matchup tool)'
 ROOT = Path(__file__).resolve().parent.parent
-INDEX = ROOT / 'index.html'
+HEROES = ROOT / 'src' / 'data' / 'heroes.js'
+ICONS = ROOT / 'src' / 'data' / 'wikiIcons.js'
 PREFIX = 'https://static.wikia.nocookie.net/mobile-legends/images/'
 # App name -> wiki page title, where they differ beyond what the wiki's redirects handle.
 TITLES = {'Yi Sun-Shin': 'Yi Sun-shin', 'X.Borg': 'X.Borg', "Chang'e": "Chang'e"}
@@ -39,14 +40,14 @@ def api(**params):
 
 
 def roster():
-    src = INDEX.read_text(encoding='utf-8')
-    block = src[src.index('const RAW_HERO_DATA'):]
-    block = block[:block.index('};')]
-    return list(dict.fromkeys(re.findall(r'"([^"]+)"', block)))
+    """Hero id -> name, from src/data/heroes.js."""
+    src = HEROES.read_text(encoding='utf-8')
+    return dict(re.findall(r'\{ id: "([^"]+)", apiId: \d+, name: "([^"]+)"', src))
 
 
 def main():
-    names = roster()
+    id_of = {name: hero_id for hero_id, name in roster().items()}
+    names = list(id_of)
     title_of = {n: TITLES.get(n, n) for n in names}
     portrait = {}
     titles = list(title_of.values())
@@ -85,14 +86,11 @@ def main():
     print(f'{len(icons)} of {len(names)} heroes have an icon.' + (f' Missing: {", ".join(missing)}' if missing else ''))
     if '--check' in sys.argv:
         return
-    body = ',\n'.join(f'            {json.dumps(n)}: {json.dumps(p)}' for n, p in icons.items())
-    src = INDEX.read_text(encoding='utf-8')
-    start = src.index('// HERO_ICONS:BEGIN')
+    body = ''.join(f'  {json.dumps(id_of[n])}: {json.dumps(p)},\n' for n, p in sorted(icons.items(), key=lambda x: id_of[x[0]]))
+    src = ICONS.read_text(encoding='utf-8')
+    start = src.index('// HERO_ICONS:START')
     end = src.index('// HERO_ICONS:END')
-    line_start = src.rindex('\n', 0, start) + 1
-    indent = src[line_start:start]
-    new = f'// HERO_ICONS:BEGIN (tools/hero_icons.py writes this list)\n{indent}const HERO_ICON_PATHS = {{\n{body}\n{indent}}};\n{indent}'
-    INDEX.write_text(src[:start] + new + src[end:], encoding='utf-8')
+    ICONS.write_text(src[:start] + '// HERO_ICONS:START\nexport const WIKI_ICONS = {\n' + body + '};\n' + src[end:], encoding='utf-8')
 
 
 if __name__ == '__main__':

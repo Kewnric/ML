@@ -1,5 +1,5 @@
 # Builds the JunglerOS Android app (APK) and publishes it as the "android-latest" release.
-# Runs whenever index.html or the Android project changes.
+# Runs whenever the app (src/), the starter pack or the Android project changes.
 #
 # The release also carries what installed apps need to update themselves (Updater.kt):
 #   version.json          what the latest build is, plus file names and SHA-256s
@@ -10,7 +10,13 @@ name: Android APK
 on:
   push:
     paths:
+      - src/**
       - index.html
+      - package.json
+      - package-lock.json
+      - vite.config.js
+      - tailwind.config.js
+      - postcss.config.js
       - starter-pack/**
       - android/**
       - .github/workflows/android.yml
@@ -34,7 +40,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: android/web/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - uses: actions/setup-java@v5
         with:
@@ -43,17 +49,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build web assets (index.html + overlay)
-        working-directory: android/web
+      - name: Build web assets (app + overlay)
         run: |
           npm ci --no-audit --no-fund
-          npm run build
+          node android/web/build.mjs
 
       - name: Fingerprint the Android code
         shell: bash
         run: |
           # Installed apps only download a new APK when this changes; changes under
-          # android/web (and index.html) reach them as a content update instead.
+          # android/web (and the app in src/) reach them as a content update instead.
           hash=$(git ls-files -z android | grep -zv -e '^android/web/' -e '^android/README.md$' \
             | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
           echo "JOS_NATIVE_HASH=$hash" >> "$GITHUB_ENV"
