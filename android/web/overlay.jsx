@@ -534,7 +534,7 @@ function TeachView({ slot, data, images, suggestions, taken, progress, onTeach, 
                     <div className={`text-[10px] ${meta.text}`}>{meta.label}, slot {slot.i + 1}{slot.picking ? ' · still picking' : ''}</div>
                     <div className="text-[9px] text-gray-500 leading-tight mt-0.5">
                         {slot.kind === 'ban'
-                            ? 'Ban icons never change, so each hero only needs naming once.'
+                            ? 'Your answer is kept: this icon is recognised from now on.'
                             : 'Name it once: this picture is recognised from now on, and new skins are learned by themselves.'}
                     </div>
                 </div>
@@ -612,7 +612,7 @@ const Slider = ({ label, value, onChange }) => (
     </label>
 );
 
-function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, learnedCount, onLearned, onBack }) {
+function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, learnedCount, library, onLearned, onBack }) {
     const [editing, setEditing] = useState('pickE');
     const [confirmReset, setConfirmReset] = useState(false);
     const layout = settings.layout;
@@ -651,6 +651,12 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
             <div className="rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1">
                 <Toggle on={settings.autoScan} onChange={(v) => setSettings((s) => ({ ...s, autoScan: v }))} label="Read the draft automatically" hint="About every 0.7 s on the draft screen, every 2 s otherwise." />
                 <Toggle on={settings.autoLearn} onChange={(v) => setSettings((s) => ({ ...s, autoLearn: v }))} label="Learn new skins by itself" hint="When a named enemy changes skin before the game, remember the new picture for that hero." />
+            </div>
+
+            <div className="rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1.5 text-[10px] leading-snug text-gray-300">
+                {library
+                    ? <>Knows <b className="text-white">{library.heroes}</b> heroes by sight: every ban icon and <b className="text-white">{library.pictures.toLocaleString()}</b> skin pictures from the Mobile Legends wiki ({library.made}). A skin the wiki doesn&apos;t have yet shows <b>?</b>: tap it and name it once.</>
+                    : <>Built-in hero pictures aren&apos;t loaded, so heroes are known only once you name them.</>}
             </div>
 
             <button onClick={onLearned} className="w-full flex items-center justify-between rounded-lg bg-slate-800/60 border border-white/5 px-2 py-1.5 text-left">
@@ -785,6 +791,9 @@ function OverlayApp() {
         return out;
     }, [heroThumbs, data.customImages]);
     const learnedCount = useMemo(() => engine.refs().length, [engine, learnedVersion]);
+    // Built-in hero pictures (hero-lib.*): loaded once, shown in settings.
+    const [library, setLibrary] = useState(null);
+    useEffect(() => { V.loadLibrary().then(() => setLibrary(engine.library())); }, [engine]);
 
     const draft = useMemo(() => {
         const fromScreen = (g) => slots.filter((s) => s.group === g && isHero(s.label)).map((s) => s.label);
@@ -967,7 +976,7 @@ function OverlayApp() {
                 {view === 'teach' && <TeachView slot={teachSlot} data={data} images={images} suggestions={teachSuggestions} taken={teachTaken} progress={teachProgress} onTeach={teach} onSkip={skipTeach} onBack={() => setView('main')} />}
                 {view === 'detail' && detail && <DetailView name={detail} recs={recs} data={data} images={images} profiles={profiles} onBack={() => setView('main')} />}
                 {view === 'settings' && (
-                    <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} onLearned={() => setView('learned')} onBack={() => setView('main')} />
+                    <SettingsView settings={settings} setSettings={setSettings} capture={capture} scan={scan} snapshot={snapshot} engine={engine} learnedCount={learnedCount} library={library} onLearned={() => setView('learned')} onBack={() => setView('main')} />
                 )}
                 {view === 'learned' && <LearnedView engine={engine} version={learnedVersion} onChanged={() => { setLearnedVersion((v) => v + 1); publishSlots(); }} onBack={() => setView('settings')} />}
             </div>

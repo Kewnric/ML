@@ -80,6 +80,8 @@ write('shared.js', sharedJs);
 write('overlay.js', overlayJs);
 write('android-shim.js', fs.readFileSync(path.join(here, 'android-shim.js'), 'utf8'));
 write('vision.js', fs.readFileSync(path.join(here, 'vision.js'), 'utf8'));
+// Built-in hero library for vision.js (tools/hero_library makes it from the wiki's pictures).
+for (const f of ['hero-lib.json', 'hero-lib.bin']) fs.copyFileSync(path.join(here, f), path.join(outDir, f));
 // Starter pack: research-based matchup tiers the Data Hub can load, plus the hero profiles behind the
 // Lord & Turtle ranking and team-fit points (starter-pack/build.py makes both).
 fs.mkdirSync(path.join(outDir, 'starter-pack'), { recursive: true });

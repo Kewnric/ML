@@ -7,6 +7,12 @@
  * ("this one is Ling"). Taught pictures are kept in localStorage, so every hero only has
  * to be named once per look (skin).
  *
+ * Built-in library (hero-lib.json + hero-lib.bin, made by tools/hero_library): the same colour
+ * grids taken from the Mobile Legends wiki, for every hero's ban icon and every skin portrait,
+ * cropped the way the draft screen shows them. Heroes are named from it without teaching; what
+ * the player teaches still comes first. Portraits are matched over a few small shifts and zooms,
+ * because each skin's portrait sits a little differently in its slot.
+ *
  * Skins: once a pick is locked in, a new picture in the same slot (the player changed skin
  * before the game) keeps the hero's name, and enemy pictures are learned for that hero
  * automatically, so the next time that skin shows up it's recognised straight away.
@@ -186,6 +192,136 @@
         return s;
     };
 
+    // ------------------------------------------------------------------ built-in library
+    // Accepting a library match: portraits are searched over shifts, so they need a clear lead
+    // over the next hero (measured on real draft screens: right answers 0.84-0.99 with a lead of
+    // 0.1 or more; unknown skins at most 0.88 with a lead under 0.05).
+    const LIB_OK = {
+        ban: (sim, margin) => sim >= 0.86 && margin >= 0.1,
+        pick: (sim, margin) => (sim >= 0.83 && margin >= 0.08) || (sim >= 0.75 && margin >= 0.15),
+    };
+    const LIB_SHORTLIST = 40; // portraits checked at every shift after a first pass at a few
+    const LIB_PICKS_PER_READ = 3; // portrait searches per screen read (~0.1 s each); the rest wait a read
+    let LIB = null;
+    let libLoading = null;
+
+    /** Loads the library once (base: folder of hero-lib.json). Resolves to null if it's missing. */
+    function loadLibrary(base) {
+        if (libLoading) return libLoading;
+        const dir = base === undefined ? '' : base;
+        libLoading = (async () => {
+            try {
+                const [info, buf] = await Promise.all([
+                    fetch(dir + 'hero-lib.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))),
+                    fetch(dir + 'hero-lib.bin').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))),
+                ]);
+                const bytes = new Uint8Array(buf);
+                const kinds = {};
+                Object.entries(info.kinds).forEach(([k, e]) => {
+                    const half = Math.ceil(e.dims / 2);
+                    const data = new Int8Array(e.n * e.dims);
+                    const inv = new Float32Array(e.n);
+                    for (let j = 0; j < e.n; j++) {
+                        let n2 = 0;
+                        for (let d = 0; d < e.dims; d++) {
+                            const b = bytes[e.off + j * half + (d >> 1)];
+                            const v = ((d & 1 ? b >> 4 : b) & 15) - 8;
+                            data[j * e.dims + d] = v;
+                            n2 += v * v;
+                        }
+                        inv[j] = 1 / (Math.sqrt(n2) || 1);
+                    }
+                    kinds[k] = { ...e, data, inv, hero: Int16Array.from(e.hero) };
+                });
+                LIB = { heroes: info.heroes, kinds, made: info.made };
+            } catch (e) {
+                LIB = null; // offline copy without the library: teaching still works
+            }
+            return LIB;
+        })();
+        return libLoading;
+    }
+
+    // Similarity of a feature to library entry j.
+    function libDot(L, f, j) {
+        const q = L.data;
+        const o = j * L.dims;
+        let s = 0;
+        for (let d = 0; d < L.dims; d++) s += f[d] * q[o + d];
+        return s * L.inv[j];
+    }
+
+    // Best and second-best hero from per-entry similarities.
+    function libRank(L, sims, entries) {
+        const per = new Map();
+        entries.forEach((j, k) => {
+            const h = L.hero[j];
+            const v = sims[k];
+            if (!per.has(h) || v > per.get(h)) per.set(h, v);
+        });
+        const ranked = [...per.entries()].sort((a, b) => b[1] - a[1]);
+        return ranked.map(([h, v]) => ({ hero: LIB.heroes[h], sim: v }));
+    }
+
+    /** Ban icons: one standard picture per hero, compared straight. */
+    function libBan(f) {
+        const L = LIB && LIB.kinds.ban;
+        if (!L || f.length !== L.dims) return null;
+        const all = Array.from({ length: L.n }, (_, j) => j);
+        const top = libRank(L, all.map((j) => libDot(L, f, j)), all);
+        if (!top.length) return null;
+        const sim = top[0].sim;
+        const margin = sim - (top[1] ? top[1].sim : 0);
+        return { label: top[0].hero, sim, margin, ok: LIB_OK.ban(sim, margin), top: top.slice(0, 6) };
+    }
+
+    /** Pick portraits: the centre of the slot at small shifts and zooms, against every skin. */
+    function libPick(px, W, H, r, kind) {
+        const L = LIB && LIB.kinds[kind];
+        if (!L) return null;
+        const cx = r.x + r.w / 2;
+        const cy = r.y + r.h / 2;
+        const wins = [];
+        const coarse = [];
+        L.z.forEach((z, zi) => {
+            const ww = L.q * r.w * z;
+            const hh = ww * L.A;
+            L.ux.forEach((ux, xi) => {
+                L.uy.forEach((uy, yi) => {
+                    const win = { x: cx + ux * r.w - ww / 2, y: cy + uy * r.w - hh / 2, w: ww, h: hh };
+                    const f = feature(px, W, H, win, kind).f;
+                    if (zi === (L.z.length >> 1) && xi % 2 === 0 && yi % 2 === 0) coarse.push(f);
+                    wins.push(f);
+                });
+            });
+        });
+        // First pass: a few windows against every skin; then every window against the closest few.
+        const first = new Float32Array(L.n);
+        for (let j = 0; j < L.n; j++) {
+            let best = -2;
+            for (const f of coarse) best = Math.max(best, libDot(L, f, j));
+            first[j] = best;
+        }
+        const order = Array.from({ length: L.n }, (_, j) => j).sort((a, b) => first[b] - first[a]);
+        const short = order.slice(0, LIB_SHORTLIST);
+        const sims = short.map((j) => {
+            let best = -2;
+            for (const f of wins) best = Math.max(best, libDot(L, f, j));
+            return best;
+        });
+        const top = libRank(L, sims, short);
+        if (!top.length) return null;
+        // The runner-up can also be a hero that only made the first pass.
+        let second = top[1] ? top[1].sim : -2;
+        for (const j of order.slice(LIB_SHORTLIST)) {
+            if (first[j] <= second) break;
+            if (LIB.heroes[L.hero[j]] !== top[0].hero) second = first[j];
+        }
+        const sim = top[0].sim;
+        const margin = sim - second;
+        return { label: top[0].hero, sim, margin, ok: LIB_OK.pick(sim, margin), top: top.slice(0, 6) };
+    }
+
     // ------------------------------------------------------------------ compact storage
     const toB64 = (bytes) => {
         let s = '';
@@ -258,6 +394,7 @@
         let lastFrame = null; // { bmp, W, H } kept for thumbnails / teaching
         let frameNo = 0; // draft-screen reads so far
         let autoLearn = true;
+        let libBudget = 0; // portrait searches left in this read
 
         const allRefs = (kind) => seeds.filter((r) => r.k === kind).concat(refs.filter((r) => r.k === kind));
 
@@ -413,6 +550,14 @@
                     slot.cand = null;
                     slot.candN = 0;
                 }
+                if (slot.label === UNKNOWN && libBudget > 0 && !(slot.libF && dot(slot.libF, f) >= SAME_PICTURE)) {
+                    libBudget--;
+                    const lr = libLookup(slot);
+                    if (lr && lr.ok) {
+                        setLabel(slot, lr.label, false);
+                        slot.sim = lr.sim;
+                    }
+                }
                 if (slot.learn) {
                     const { hero } = slot.learn;
                     if (slot.label === hero && !selecting && slot.glowKnown && autoLearn && !pickedElsewhere(slot, hero)) addRef(slot, hero, true);
@@ -435,6 +580,17 @@
             refreshThumb(slot, f);
         }
 
+        /** Library match for a slot's current picture (kept on the slot for suggestions). */
+        function libLookup(slot) {
+            if (!LIB || !slot.feat) return null;
+            let lr = null;
+            if (slot.kind === 'ban') lr = libBan(slot.feat);
+            else if (lastFrame && lastFrame.px && slot.rect) lr = libPick(lastFrame.px, lastFrame.W, lastFrame.H, slot.rect, slot.kind);
+            slot.libTop = lr ? lr.top : null;
+            slot.libF = slot.feat;
+            return lr;
+        }
+
         function commitPicture(slot, f, rec, selecting, prev, continuous) {
             const before = { f: slot.stableF, label: slot.label, skin: slot.skin };
             slot.prevStable = before.f ? before : slot.prevStable;
@@ -446,6 +602,13 @@
             slot.learn = null;
             if (rec !== UNKNOWN) {
                 setLabel(slot, rec, false);
+                return;
+            }
+            // The built-in library knows every skin on the wiki.
+            const lr = libBudget > 0 ? (libBudget--, libLookup(slot)) : null;
+            if (lr && lr.ok) {
+                setLabel(slot, lr.label, false);
+                slot.sim = lr.sim;
                 return;
             }
             // Swapped in from a teammate's slot?
@@ -490,6 +653,8 @@
         /** frame: { img: dataURL, excl: [[x0,y0,x1,y1]] }; returns { visible, strong, landmark, ms } */
         async function process(frame, opts) {
             const t0 = performance.now();
+            if (!libLoading) loadLibrary(opts && opts.libBase);
+            await libLoading;
             const layout = { ...DEFAULT_LAYOUT, ...((opts && opts.layout) || {}) };
             const colours = (opts && opts.landmark) || DEFAULT_LANDMARK;
             const blob = await (await fetch(frame.img)).blob();
@@ -535,8 +700,14 @@
                         glows[slot.id] = { glow, known };
                     }
                     // A flat, featureless or single-colour crop can't be a hero picture.
-                    const res = spread < 3 || flat2 < FLAT_EMPTY || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
+                    let res = spread < 3 || flat2 < FLAT_EMPTY || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
                     const t = THRESHOLD[slot.kind];
+                    // (Not when it is sure the slot is empty; the built-in empty pictures alone don't count.)
+                    if (slot.kind === 'ban' && !(res.label && res.sim >= t.sim && res.margin >= t.margin)) {
+                        slot.feat = f;
+                        const lr = libLookup(slot);
+                        if (lr && lr.ok) res = { label: lr.label, sim: lr.sim, margin: lr.margin, lib: true };
+                    }
                     if (res.label && res.sim >= t.sim && res.margin >= t.margin) strong++;
                     results.push({ slot, f, res });
                 }
@@ -544,6 +715,7 @@
             const visible = landmark.visible || strong >= 3;
             if (visible) {
                 frameNo++;
+                libBudget = LIB_PICKS_PER_READ;
                 // Where every picture was before this read (to spot players swapping heroes).
                 const prev = {};
                 Object.values(slots).forEach((o) => { prev[o.id] = { f: o.stableF, label: o.label, skin: o.skin }; });
@@ -587,6 +759,10 @@
             if (!slot || !slot.feat) return [];
             const kinds = slot.kind === 'ban' ? ['ban'] : ['pickE', 'pickA'];
             const best = new Map();
+            // The library's closest heroes first (worked out now if this picture wasn't looked up yet).
+            const fresh = slot.libTop && slot.libF && dot(slot.libF, slot.feat) >= SAME_PICTURE;
+            const top = fresh ? slot.libTop : (libLookup(slot) || {}).top;
+            (top || []).forEach(({ hero, sim }) => best.set(hero, sim));
             kinds.forEach((k) => {
                 const penalty = k === slot.kind ? 0 : 0.05; // the other side's portraits are cropped a bit differently
                 allRefs(k).forEach((r) => {
@@ -650,8 +826,10 @@
             sampleLandmark,
             refs: () => refs.map(({ f, ...r }) => r),
             slotRect,
+            // pictures: skin portraits (each is kept as-is and mirrored, hence / 2)
+            library: () => (LIB ? { made: LIB.made, heroes: LIB.heroes.length, pictures: LIB.kinds.pickE ? LIB.kinds.pickE.n / 2 : 0 } : null),
         };
     }
 
-    window.JOSVision = { createEngine, GROUPS, GROUP_KEYS, DEFAULT_LAYOUT, DEFAULT_LANDMARK, EMPTY, UNKNOWN, slotRect, REFS_KEY };
+    window.JOSVision = { createEngine, loadLibrary, _lib: { get: () => LIB, libPick, libBan, feature }, GROUPS, GROUP_KEYS, DEFAULT_LAYOUT, DEFAULT_LANDMARK, EMPTY, UNKNOWN, slotRect, REFS_KEY };
 })();

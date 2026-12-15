@@ -29,18 +29,21 @@ matchup database, without leaving the game.
 Mobile Legends shows picks and bans only as **pictures** (no hero names), so the overlay recognises the
 pictures themselves: every ban icon and pick portrait sits at a fixed spot on the draft screen.
 
-- **Teach it once.** The first time a hero shows up, its tile in the panel shows the in-game picture with a
-  yellow **?** ("Tap to name"). Tap it and pick the hero (the **Looks like** row suggests close matches); the
-  panel then jumps to the next unnamed pick, so naming the whole enemy team is five taps. From then on
-  that picture is recognised instantly, in any slot.
+- **Built in.** The overlay ships with a picture library made from the Mobile Legends wiki: every hero's ban
+  icon and about 1,170 skin pictures. Picks and bans are named automatically from the first draft, with no
+  teaching. A guess is only shown when it's clearly better than every other hero; otherwise the tile stays
+  **?**. ⚙ shows how many heroes and skin pictures the library knows.
+- **Only when it can't tell.** A skin the wiki doesn't have a picture of yet shows a yellow **?**. Tap it and
+  pick the hero (the **Looks like** row suggests close matches). From then on that picture is recognised
+  instantly, in any slot.
 - **Skins.** Once a pick is locked in (its slot stops glowing), changing skin before the game keeps the hero's
   name, and the overlay learns the new enemy skin by itself, so next time it's recognised straight away.
   Swapped heroes keep their names too. A slot that's still glowing is only a preview, so its name isn't kept.
   (Turn the learning off in ⚙ if you prefer; **Learned hero pictures** lets you remove wrong ones.)
-- Ban icons always show the standard picture, so each banned hero needs naming only once, ever. Empty
-  slots are recognised without naming.
+- Ban icons always show the standard picture, so the library recognises every banned hero. Empty
+  slots, including bans a player skipped, are recognised too.
 - The pill next to the bubble always shows your top picks, e.g. `Lancelot 18 · Aamon 15`, plus how many enemy
-  picks still need naming.
+  picks are still **?**.
 - Tap the bubble for the full panel:
   - **Pick this jungler**: your best available jungler vs the enemy lineup, scored exactly like the Draft Lab
     (S=10 … D=1 per enemy, unranked = B). Banned or already-picked junglers are skipped. Tap it for your matchup notes.
@@ -87,6 +90,9 @@ and the average matchup tier breaks ties. Each pick shows its meta tier.
   pictures to other sites that identify themselves, which is why icons were blank in the app before.
   Without internet they show the hero's initials, and the overlay falls back to pictures it learned
   from the screen.
+- The overlay's picture library (`android/web/hero-lib.json` + `hero-lib.bin`, about 1.2 MB) ships with each
+  web update, so recognition works offline. `tools/hero_library.py fetch|anchors|build` rebuilds it from
+  the wiki when new heroes or skins come out; `fetch` downloads into `tools/.hero-cache/` (not committed).
 
 ## Touch controls
 
