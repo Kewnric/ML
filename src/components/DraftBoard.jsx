@@ -53,7 +53,7 @@ function BanSlot({ heroId, slot, active, drag, onSelect, onClear }) {
     return (
         <div className={`relative shrink-0 ${isDropTarget ? 'drop-target' : ''} ${heroId ? 'cursor-grab active:cursor-grabbing' : ''}`} {...slotDragProps(drag, slot, heroId)}>
             <button type="button" onClick={() => (active && heroId ? onClear(slot) : onSelect(slot))} aria-pressed={active} aria-label={heroId ? `${slotName(slot)}: ${heroName(heroId)}` : `${slotName(slot)}: empty`}
-                className={`w-8 h-8 lg:w-9 lg:h-9 border overflow-hidden flex items-center justify-center ${heroId ? 'border-line-strong' : 'border-dashed border-line text-fg-faint hover:border-line-strong'} ${active ? 'slot-active border-transparent' : ''}`}>
+                className={`w-8 h-8 lg:w-9 lg:h-9 short:w-[26px] short:h-[26px] border overflow-hidden flex items-center justify-center ${heroId ? 'border-line-strong' : 'border-dashed border-line text-fg-faint hover:border-line-strong'} ${active ? 'slot-active border-transparent' : ''}`}>
                 {heroId ? <HeroAvatar heroId={heroId} className="w-full h-full grayscale pointer-events-none" /> : <Icons.X size={12} />}
             </button>
         </div>
@@ -65,10 +65,10 @@ function BanStrip({ draftState, drag, onSelect }) {
     const first = `${draft.firstPick}Bans`;
     const second = first === 'allyBans' ? 'enemyBans' : 'allyBans';
     return (
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
-            <span className="label text-fg-faint shrink-0">Bans</span>
+        <div className="flex items-center gap-2 short:gap-1.5 overflow-x-auto scrollbar-hide">
+            <span className="label text-fg-faint shrink-0 short:text-[10px]">Bans</span>
             {[first, second].map((group, groupIndex) => (
-                <div key={group} className={`flex gap-1 ${groupIndex ? 'pl-2 border-l border-line-strong' : ''}`}>
+                <div key={group} className={`flex gap-1 short:gap-0.5 ${groupIndex ? 'pl-2 short:pl-1.5 border-l border-line-strong' : ''}`}>
                     {draft[group].map((heroId, index) => (
                         <BanSlot key={index} heroId={heroId} slot={{ group, index }} active={sameSlot(activeSlot, { group, index })} drag={drag} onSelect={onSelect} onClear={draftState.clearSlot} />
                     ))}

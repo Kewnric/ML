@@ -54,6 +54,11 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
     the meta.
   - **The board** under them: enemy picks, both teams' bans and your team, as read from the screen. Tap any slot
     to correct it or name a **?** picture; with screen reading off, tap slots to fill them by hand.
+- **Manual mode** (screen reading off, for example after you said no to screen sharing): tap **Read my screen
+  automatically** at the top of the panel. Android asks to share your screen: choose **Entire screen**.
+- **Not only in the game.** It reads whatever is on screen, so a draft in a **YouTube video** or a screen recording
+  works too (good for trying it out). A video with black bars around it is read inside the bars. The video should
+  show the whole draft screen, as recorded on a wide phone.
 - **Nothing to set up per draft.** The overlay works out by itself:
   - **how many bans** each team has (3, 4 or 5, by rank): it shows 3 and grows to 4 or 5 when a fourth or fifth
     ban appears;
@@ -143,10 +148,16 @@ The app updates itself from this repo's **android-latest** release, which the bu
   bar says *App update 1.0.N is ready* and the **⟳** button gets a red dot. Tap **Update**: the app
   downloads the new APK and Android asks you to confirm. The first time, Android also asks you to allow
   JunglerOS to **install unknown apps**. After installing, a notification takes you back in.
+- **Play Protect.** JunglerOS isn't from the Play Store, so Google Play Protect may stop an app install with
+  *Scan app* / *Install without scanning*. Either is fine: **Scan app** checks it and then installs, or tap
+  **More details → Install anyway**. It only happens for app updates, which are rare: almost every update is a
+  content update, which installs nothing and never asks.
 - **⟳** (top right, next to **▶ Game overlay**) checks right away and applies what it finds in the same tap; if there's
   nothing new it shows which app and content build you have. In the overlay: **Settings → check for updates**.
-- If a content update ever breaks the app, **press and hold ⟳** to go back to the pages inside the APK.
-  The next check downloads the latest again.
+- **Settings → App updates** has **Check for updates**, **Copy download link** (if an app update won't install,
+  paste it in your browser, download `JunglerOS.apk` and open it: it installs over the app and keeps your data)
+  and **Use the built-in pages**, in case a content update ever breaks the app. The next check downloads the
+  latest again.
 
 Your tier lists, history, learned hero pictures and overlay settings are kept through both kinds of update.
 Downloads are checked against the SHA-256 in `version.json` before anything is used, and Android only

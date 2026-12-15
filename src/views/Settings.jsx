@@ -1,4 +1,5 @@
-import { nativeSpeech } from '../lib/android.js';
+import { useState } from 'react';
+import { nativeApp, nativeSpeech } from '../lib/android.js';
 import { TIER_POINTS } from '../data/tiers.js';
 import { JUNGLE_META, META_BLIND_POINTS, META_POINTS } from '../data/meta.js';
 import { heroName } from '../components/HeroAvatar.jsx';
@@ -29,6 +30,35 @@ function Section({ id, title, children, danger = false }) {
             <h2 id={id} className={`tab-cut ${danger ? 'tab-cut-enemy' : ''}`}>{title}</h2>
             {children}
         </section>
+    );
+}
+
+const APK_URL = 'https://github.com/Kewnric/ML/releases/download/android-latest/JunglerOS.apk';
+
+// Inside the Android app: check for updates, the download link for when the app can't install one itself, and the
+// way back to the pages that came with the app.
+function AppUpdates() {
+    const [app] = useState(nativeApp);
+    const [copied, setCopied] = useState(false);
+    if (!app) return null;
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(APK_URL);
+            setCopied(true);
+        } catch (_) {
+            setCopied(false);
+        }
+    };
+    return (
+        <Section id="settings-updates" title="App updates">
+            <p className="text-sm text-fg-muted mt-3">New pages arrive by themselves: tap ⟳ at the top to check now. When the Android part changes too, the app downloads the new version and Android asks you to confirm the install. Because JunglerOS isn't from the Play Store, Play Protect may ask to scan it first: tap <span className="text-fg">Scan app</span> (or <span className="text-fg">More details › Install anyway</span>). Your tier lists are kept.</p>
+            <div className="flex flex-wrap gap-2 mt-3">
+                <button type="button" onClick={() => app.checkUpdates()} className="btn btn-primary">Check for updates</button>
+                <button type="button" onClick={copy} className="btn">{copied ? 'Link copied' : 'Copy download link'}</button>
+                <button type="button" onClick={() => app.resetContent()} className="btn btn-quiet">Use the built-in pages</button>
+            </div>
+            <p className="text-xs text-fg-faint mt-2 break-all">If an update won't install, paste the link in your browser, download JunglerOS.apk and open it: it installs over this one. {APK_URL}</p>
+        </Section>
     );
 }
 
@@ -125,6 +155,8 @@ export default function Settings({ preferences, onPreferencesChange, onEnemyOnly
                         <span>Games <span className="text-fg font-semibold">{stats.gameCount}</span></span>
                     </div>
                 </Section>
+
+                <AppUpdates />
 
                 <Section id="settings-reset" title="Reset" danger>
                     <p className="text-sm text-fg-muted mt-3">Deletes your tier lists, skill groups, notes, roster, comfort, game history and settings from this browser. Export a backup first if you might want them back.</p>

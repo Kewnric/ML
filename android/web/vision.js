@@ -390,6 +390,7 @@
         });
 
         let canvas = null;
+        let cropCanvas = null;
         let thumbCanvas = null;
         let lastFrame = null; // { bmp, W, H } kept for thumbnails / teaching
         let frameNo = 0; // draft-screen reads so far
@@ -650,34 +651,13 @@
             return thumb;
         }
 
-        /** frame: { img: dataURL, excl: [[x0,y0,x1,y1]] }; returns { visible, strong, landmark, ms } */
-        async function process(frame, opts) {
-            const t0 = performance.now();
-            if (!libLoading) loadLibrary(opts && opts.libBase);
-            await libLoading;
-            const layout = { ...DEFAULT_LAYOUT, ...((opts && opts.layout) || {}) };
-            const colours = (opts && opts.landmark) || DEFAULT_LANDMARK;
-            const blob = await (await fetch(frame.img)).blob();
-            const bmp = await createImageBitmap(blob);
-            const W = bmp.width;
-            const H = bmp.height;
-            canvas = canvas || document.createElement('canvas');
-            if (canvas.width !== W || canvas.height !== H) {
-                canvas.width = W;
-                canvas.height = H;
-            }
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            ctx.drawImage(bmp, 0, 0);
-            const px = ctx.getImageData(0, 0, W, H).data;
-            if (lastFrame && lastFrame.bmp && lastFrame.bmp.close) lastFrame.bmp.close();
-            lastFrame = { bmp, px, W, H };
-
+        /** Reads every slot of one picture of the screen (nothing is remembered yet). */
+        function readBoard(px, W, H, layout, colours, excl) {
             const landmark = checkLandmark(px, W, H, layout, colours);
-            const excl = frame.excl || [];
-            if (opts && opts.autoLearn !== undefined) autoLearn = !!opts.autoLearn;
             const results = [];
             const glows = {};
             let strong = 0;
+            let heroes = 0;
             GROUP_KEYS.forEach((g) => {
                 for (let i = 0; i < SLOTS_PER_GROUP; i++) {
                     const slot = slots[g + i];
@@ -708,11 +688,96 @@
                         const lr = libLookup(slot);
                         if (lr && lr.ok) res = { label: lr.label, sim: lr.sim, margin: lr.margin, lib: true };
                     }
-                    if (res.label && res.sim >= t.sim && res.margin >= t.margin) strong++;
+                    if (res.label && res.sim >= t.sim && res.margin >= t.margin) {
+                        strong++;
+                        if (res.label !== EMPTY) heroes++;
+                    }
                     results.push({ slot, f, res });
                 }
             });
-            const visible = landmark.visible || strong >= 3;
+            // The draft screen: its colours where the bans are, or at least three heroes recognised for sure. (Empty
+            // slots alone don't count: any dark or plain screen, like a black loading screen, looks "empty".)
+            return { landmark, results, glows, strong, visible: landmark.visible || heroes >= 3 };
+        }
+
+        // A video of the draft screen (YouTube, a screen recording) sits inside black bars: at the sides on a wide
+        // phone, or above and below. Returns the picture inside them, or null when there are no bars.
+        function contentBox(px, W, H) {
+            const dark = (x, y) => {
+                const o = (y * W + x) * 4;
+                return px[o] + px[o + 1] + px[o + 2] < 60;
+            };
+            const steps = 48;
+            const colDark = (x) => {
+                for (let k = 0; k < steps; k++) if (!dark(x, Math.min(H - 1, Math.floor(((k + 0.5) / steps) * H)))) return false;
+                return true;
+            };
+            const rowDark = (y, x0, x1) => {
+                for (let k = 0; k < steps; k++) if (!dark(Math.min(x1 - 1, x0 + Math.floor(((k + 0.5) / steps) * (x1 - x0))), y)) return false;
+                return true;
+            };
+            let left = 0;
+            let right = W - 1;
+            while (left < W * 0.35 && colDark(left)) left += 2;
+            while (right > W * 0.65 && colDark(right)) right -= 2;
+            let top = 0;
+            let bottom = H - 1;
+            while (top < H * 0.35 && rowDark(top, left, right)) top += 2;
+            while (bottom > H * 0.65 && rowDark(bottom, left, right)) bottom -= 2;
+            const w = right - left + 1;
+            const h = bottom - top + 1;
+            if (w > W * 0.97 && h > H * 0.97) return null; // no bars
+            if (w < W * 0.3 || h < H * 0.3 || w / h < 1.3) return null; // not a landscape picture
+            return { x: left, y: top, w, h };
+        }
+
+        /** frame: { img: dataURL, excl: [[x0,y0,x1,y1]] }; returns { visible, strong, landmark, ms } */
+        async function process(frame, opts) {
+            const t0 = performance.now();
+            if (!libLoading) loadLibrary(opts && opts.libBase);
+            await libLoading;
+            const layout = { ...DEFAULT_LAYOUT, ...((opts && opts.layout) || {}) };
+            const colours = (opts && opts.landmark) || DEFAULT_LANDMARK;
+            const blob = await (await fetch(frame.img)).blob();
+            const bmp = await createImageBitmap(blob);
+            const W = bmp.width;
+            const H = bmp.height;
+            canvas = canvas || document.createElement('canvas');
+            if (canvas.width !== W || canvas.height !== H) {
+                canvas.width = W;
+                canvas.height = H;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(bmp, 0, 0);
+            const px = ctx.getImageData(0, 0, W, H).data;
+            if (lastFrame && lastFrame.bmp && lastFrame.bmp.close) lastFrame.bmp.close();
+            lastFrame = { bmp, px, W, H };
+
+            const excl = frame.excl || [];
+            if (opts && opts.autoLearn !== undefined) autoLearn = !!opts.autoLearn;
+            let pass = readBoard(px, W, H, layout, colours, excl);
+            // Not the draft screen as it is: maybe a video of one (YouTube, a recording) with black bars around it.
+            // Read the picture inside the bars instead.
+            if (!pass.visible) {
+                const box = contentBox(px, W, H);
+                if (box) {
+                    const cbmp = await createImageBitmap(bmp, box.x, box.y, box.w, box.h);
+                    cropCanvas = cropCanvas || document.createElement('canvas');
+                    cropCanvas.width = box.w;
+                    cropCanvas.height = box.h;
+                    const cctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+                    cctx.drawImage(cbmp, 0, 0);
+                    const cpx = cctx.getImageData(0, 0, box.w, box.h).data;
+                    const cexcl = excl.map(([a, b, c, d]) => [(a * W - box.x) / box.w, (b * H - box.y) / box.h, (c * W - box.x) / box.w, (d * H - box.y) / box.h]);
+                    const inner = readBoard(cpx, box.w, box.h, layout, colours, cexcl);
+                    if (inner.visible) {
+                        pass = inner;
+                        bmp.close && bmp.close();
+                        lastFrame = { bmp: cbmp, px: cpx, W: box.w, H: box.h, crop: box };
+                    } else if (cbmp.close) cbmp.close();
+                }
+            }
+            const { landmark, results, glows, strong, visible } = pass;
             if (visible) {
                 frameNo++;
                 libBudget = LIB_PICKS_PER_READ;

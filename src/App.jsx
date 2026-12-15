@@ -447,21 +447,20 @@ export default function App() {
         window.addEventListener('jos:update', onUpdate);
         return () => window.removeEventListener('jos:update', onUpdate);
     }, [native]);
-    // Tap: check for updates. Hold: offer to go back to the pages built into the app (a recovery step).
-    const holdTimer = useRef(null);
-    const held = useRef(false);
-    const updateButtonProps = native ? {
-        onPointerDown: () => { held.current = false; clearTimeout(holdTimer.current); holdTimer.current = setTimeout(() => { held.current = true; native.resetContent(); }, 700); },
-        onPointerUp: () => clearTimeout(holdTimer.current),
-        onPointerLeave: () => clearTimeout(holdTimer.current),
-        onContextMenu: (e) => e.preventDefault(),
-        onClick: () => { if (!held.current) native.checkUpdates(); held.current = false; },
-    } : {};
+    // A plain tap checks for updates. (Going back to the built-in pages is in Settings › App updates: as a hold on
+    // this button it went off by itself whenever a tap turned into a scroll.)
+    const updateButtonProps = native ? { onClick: () => native.checkUpdates() } : {};
+
+    // Room for a notch or rounded corner. The Android app already keeps its page clear of them, so only a browser
+    // needs it (counting it twice is what cut off the side rail's labels).
+    const railEdge = native
+        ? 'short:w-[4.25rem]'
+        : 'short:w-[calc(4.25rem+env(safe-area-inset-left))] short:pl-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)]';
 
     // Top right: the update check and, the one thing to tap before a game, the overlay.
     const nativeButtons = native && (
         <>
-            <button type="button" {...updateButtonProps} title="Check for updates (hold to reset the app's pages)" aria-label="Check for updates"
+            <button type="button" {...updateButtonProps} title="Check for updates" aria-label="Check for updates"
                 className="relative btn btn-quiet !min-h-[2.25rem] !px-2">
                 <Icons.RotateCcw size={16} />
                 {appUpdate && <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-bad" aria-label={`Version ${appUpdate} is ready`} />}
@@ -490,7 +489,7 @@ export default function App() {
 
     return (
         <div className="app-tone h-dvh w-full flex flex-col short:flex-row bg-ink text-fg">
-            <nav aria-label="Main" className="order-last lg:order-first short:order-first shrink-0 z-30 bg-ink-2 border-t lg:border-t-0 lg:border-b short:border-t-0 short:border-r border-line flex items-stretch lg:items-center lg:gap-6 lg:px-5 lg:h-14 short:flex-col short:w-[4.25rem] short:h-full short:pb-0 short:pl-[env(safe-area-inset-left)] short:overflow-y-auto scrollbar-hide pb-[env(safe-area-inset-bottom)]">
+            <nav aria-label="Main" className={`order-last lg:order-first short:order-first shrink-0 z-30 bg-ink-2 border-t lg:border-t-0 lg:border-b short:border-t-0 short:border-r border-line flex items-stretch lg:items-center lg:gap-6 lg:px-5 lg:h-14 short:flex-col short:h-full short:pb-0 short:overflow-y-auto scrollbar-hide ${railEdge}`}>
                 <div className="hidden lg:flex items-center gap-2.5">
                     <span className="pentagon w-7 h-7 bg-accent" aria-hidden="true" />
                     <span className="display text-2xl tracking-wide">Jungler<span className="text-accent">OS</span></span>

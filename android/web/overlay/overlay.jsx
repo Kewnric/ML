@@ -729,7 +729,7 @@ function OverlayApp() {
     const toggleJungler = (heroId) => setJunglerSet(enemyJungler === heroId ? null : heroId);
 
     const dot = !reading ? 'bg-fg-faint' : !settings.autoScan ? 'bg-accent' : scan && scan.visible ? 'bg-good listen-dot' : 'bg-line-strong';
-    const status = !reading ? 'Manual' : !settings.autoScan ? 'Paused' : scan && scan.visible ? 'Reading draft' : 'Waiting for draft';
+    const status = !reading ? 'Manual · tap to read screen' : !settings.autoScan ? 'Paused' : scan && scan.visible ? 'Reading draft' : 'Waiting for draft';
     const enemyCount = board.enemy.filter(Boolean).length;
 
     return (
@@ -737,7 +737,7 @@ function OverlayApp() {
             <div className="flex items-center gap-1.5 px-2 h-9 border-b border-line bg-ink-2 shrink-0">
                 <span className="w-3.5 h-3.5 bg-accent pentagon shrink-0" aria-hidden="true" />
                 <span className="display text-[15px] tracking-wide">Jungler<span className="text-accent">OS</span></span>
-                <span className="flex items-center gap-1 label text-[10px] text-fg-muted min-w-0 truncate"><span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />{status}</span>
+                <button type="button" onClick={() => { if (!reading) native('requestCapture'); }} className="flex items-center gap-1 label text-[10px] text-fg-muted min-w-0 truncate"><span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />{status}</button>
                 <span className="flex-1" />
                 <button type="button" title="Read the screen now" aria-label="Read now" onClick={() => (reading ? native('scanNow') : native('requestCapture'))} className="btn btn-quiet !min-h-[1.75rem] !px-1.5"><Icons.Target size={15} /></button>
                 <button type="button" title="Settings" aria-label="Settings" aria-pressed={view === 'settings' || view === 'learned'} onClick={() => setView(view === 'settings' || view === 'learned' ? 'main' : 'settings')} className={`btn !min-h-[1.75rem] !px-1.5 ${view === 'settings' || view === 'learned' ? 'btn-primary' : 'btn-quiet'}`}><Icons.Sliders size={15} /></button>
@@ -745,10 +745,16 @@ function OverlayApp() {
             <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 {view === 'main' && (
                     <div className="p-2 space-y-2 animate-fadeIn">
+                        {!reading && (
+                            // Manual mode: one tap back to reading the screen by itself.
+                            <div className="panel border-accent p-2 space-y-1.5">
+                                <button type="button" onClick={() => native('requestCapture')} className="btn btn-primary w-full !min-h-[2.25rem]"><Icons.Target size={15} /> Read my screen automatically</button>
+                                <p className="text-[11px] text-fg-muted leading-snug">Android asks to share your screen: choose <span className="text-fg">Entire screen</span>. It then fills picks and bans by itself, in the game or from a draft video (YouTube works too).</p>
+                            </div>
+                        )}
                         <TopPicks scoring={scoring} hasData={hasData} enemyCount={enemyCount} metaOn={data.prefs.metaTiers} thumbs={thumbs} onOpen={(id) => { setDetailId(id); setView('detail'); }} />
                         <Board board={board} slots={slots} banCount={banCount} firstPick={firstPick} firstPickAuto={!firstPickSet} enemyJungler={enemyJungler} junglerAuto={junglerSet === undefined}
                             reading={reading} thumbs={thumbs} onTap={(group, index) => setPicker({ group, index })} onToggleJungler={toggleJungler} onCycleFirstPick={cycleFirstPick} />
-                        {!reading && <p className="text-[11px] text-fg-muted leading-snug">Screen reading is off: tap a slot to fill it, or turn reading on with <Icons.Target size={11} className="inline" /> to fill everything by itself.</p>}
                         <div className="flex gap-1.5">
                             <button type="button" onClick={newDraft} className="btn flex-1 !min-h-[2rem]"><Icons.RotateCcw size={13} /> New draft</button>
                             <button type="button" onClick={() => native('openApp')} className="btn flex-1 !min-h-[2rem]"><XIcons.External size={13} /> Open app</button>
