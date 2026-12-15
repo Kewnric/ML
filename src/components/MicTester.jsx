@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { VOICE_LANGUAGES } from '../data/voiceCommands.js';
 import { useMicDevices } from '../hooks/useMicLevel.js';
-import { installVoicePack, noVoiceMessage, useVoiceControl, voicePackStatus, voiceSupported } from '../hooks/useVoiceControl.js';
+import { installVoicePack, noVoiceMessage, useVoiceControl, voicePackOffered, voicePackStatus, voiceSupported } from '../hooks/useVoiceControl.js';
 import { parseVoice } from '../lib/voice.js';
 import { Icons } from './Icons.jsx';
 import { heroName } from './HeroAvatar.jsx';
@@ -27,16 +27,23 @@ const describe = (action) => {
 // The browser's offline voice pack, which listens on this device and is told every hero's name ahead of time. Only
 // shown where the browser offers one.
 function VoicePackRow({ lang, enabled, onChange }) {
-    const [status, setStatus] = useState('unavailable');
+    const offered = voicePackOffered();
+    // Checked by itself only for someone already using it; otherwise on a tap (see voicePackOffered).
+    const [status, setStatus] = useState(enabled ? 'checking' : 'unchecked');
     const [problem, setProblem] = useState(null);
+    const check = () => {
+        setStatus('checking');
+        return voicePackStatus(lang).then((next) => { setStatus(next); return next; });
+    };
 
     useEffect(() => {
+        if (!offered || !enabled) return undefined;
         let current = true;
         voicePackStatus(lang).then((next) => { if (current) setStatus(next); });
         return () => { current = false; };
-    }, [lang]);
+    }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    if (status === 'unavailable') return null;
+    if (!offered) return null;
 
     const download = async () => {
         setStatus('downloading');
@@ -60,6 +67,9 @@ function VoicePackRow({ lang, enabled, onChange }) {
                 {problem && <p className="text-xs text-bad mt-1">{problem}</p>}
             </div>
             <div className="shrink-0">
+                {status === 'unchecked' && <button type="button" onClick={check} className="btn">Check</button>}
+                {status === 'checking' && <span className="label text-fg-muted">Checking...</span>}
+                {status === 'unavailable' && <span className="label text-fg-muted">Not in this browser</span>}
                 {status === 'available' && <Switch label={enabled ? 'On' : 'Off'} checked={enabled} onChange={onChange} />}
                 {status === 'downloadable' && <button type="button" onClick={download} className="btn">Download</button>}
                 {status === 'downloading' && <span className="label text-fg-muted">Downloading...</span>}

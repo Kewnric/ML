@@ -36,7 +36,7 @@ Researched tiers and quick tips for 45 junglers against every hero (5,940 matchu
 ## On a phone
 
 - Hold a hero for a moment to drag it by touch: from the hero list to a slot, slot to slot, back onto the list to remove it, or onto a tier in Tier lists. Lists scroll when you hold near their edge. A tap still taps.
-- Held sideways (as the Android app always is), the menu becomes a rail on the left and the Draft screen splits in two: the board on the left, your picks on the right (blind picks before the first enemy pick, then the top pick's sheet and every jungler). Your top pick is always on the first screen, with no scrolling.
+- Held sideways (as you'd hold the phone next to the game), the menu becomes a rail on the left and the Draft screen splits in two: the board on the left, your picks on the right (blind picks before the first enemy pick, then the top pick's sheet and every jungler). Your top pick is always on the first screen, with no scrolling.
 
 ## Draft
 

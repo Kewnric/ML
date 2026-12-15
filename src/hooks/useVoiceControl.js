@@ -19,9 +19,16 @@ export const noVoiceMessage = () => (nativeApp() && !inApp()
 export const openedAsFile = () => typeof window !== 'undefined' && window.location.protocol === 'file:';
 
 // The browser's offline voice pack, where it has one. Only that mode can be told hero names ahead of time.
+// Asking about it is left to a tap (or to someone who already uses it): a browser that has the call but not the
+// service behind it (some Chromium builds) closes the whole page when asked, which made Settings crash on open.
+export const voicePackOffered = () => {
+    const Recognition = recognizer();
+    return Boolean(Recognition && Recognition.available && typeof window !== 'undefined' && window.SpeechRecognitionPhrase);
+};
+
 export async function voicePackStatus(lang) {
     const Recognition = recognizer();
-    if (!Recognition || !Recognition.available || !window.SpeechRecognitionPhrase) return 'unavailable';
+    if (!voicePackOffered()) return 'unavailable';
     try {
         return await Recognition.available({ langs: [lang], processLocally: true });
     } catch (_) {

@@ -3,6 +3,7 @@ package com.jungleros.app
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
     /** Content build the page on screen was loaded with; a newer download isn't showing until a reload. */
     private var shownWebVersion = 0
     private val updatePrefs by lazy { getSharedPreferences("updater_ui", MODE_PRIVATE) }
+    private val uiPrefs by lazy { getSharedPreferences("ui", MODE_PRIVATE) }
 
     private val pickFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyOrientation(uiPrefs.getString("orientation", "auto") ?: "auto")
         useWholeScreen()
         val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor(INK)) }
 
@@ -252,6 +255,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Which way the app turns (Settings › Screen rotation): "auto" follows the phone and its rotation lock, or it
+     * stays in landscape or portrait. The page fits either way; the activity isn't restarted when it turns.
+     */
+    private fun applyOrientation(mode: String) {
+        requestedOrientation = when (mode) {
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+    }
+
     /** Draw under the camera hole (punch hole or notch) too, on every side, instead of leaving a strip beside it. */
     private fun useWholeScreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -266,7 +281,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The app is always landscape: use the whole screen. A swipe from an edge shows the bars for a moment. */
+    /** Full screen in either orientation. A swipe from an edge shows the bars for a moment. */
     private fun hideSystemBars() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -660,6 +675,16 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun resetContent() {
             runOnUiThread { offerContentReset() }
+        }
+
+        @JavascriptInterface
+        fun orientation(): String = uiPrefs.getString("orientation", "auto") ?: "auto"
+
+        @JavascriptInterface
+        fun setOrientation(mode: String) {
+            val m = if (mode == "landscape" || mode == "portrait") mode else "auto"
+            uiPrefs.edit().putString("orientation", m).apply()
+            runOnUiThread { applyOrientation(m) }
         }
 
         // Voice control (see SpeechBridge). `id` is the page's listening session.

@@ -62,6 +62,39 @@ function AppUpdates() {
     );
 }
 
+// Inside the Android app: which way the app turns. Auto follows the phone (and its rotation lock).
+const ROTATIONS = [
+    { id: 'auto', label: 'Auto', hint: 'Turns with your phone' },
+    { id: 'landscape', label: 'Landscape', hint: 'Always sideways' },
+    { id: 'portrait', label: 'Portrait', hint: 'Always upright' },
+];
+
+function ScreenRotation() {
+    const [app] = useState(nativeApp);
+    const supported = Boolean(app && typeof app.setOrientation === 'function');
+    const [mode, setMode] = useState(() => {
+        try { return supported ? app.orientation() || 'auto' : 'auto'; } catch { return 'auto'; }
+    });
+    if (!supported) return null;
+    const choose = (id) => {
+        app.setOrientation(id);
+        setMode(id);
+    };
+    return (
+        <Section id="settings-rotation" title="Screen rotation">
+            <p className="text-sm text-fg-muted mt-3">Portrait or landscape. With Auto it follows your phone; if it doesn&apos;t turn, check the phone&apos;s auto-rotate (rotation lock) in quick settings.</p>
+            <div className="flex flex-wrap gap-2 mt-3" role="radiogroup" aria-label="Screen rotation">
+                {ROTATIONS.map((r) => (
+                    <button key={r.id} type="button" role="radio" aria-checked={mode === r.id} onClick={() => choose(r.id)} title={r.hint}
+                        className={`btn ${mode === r.id ? 'btn-primary' : ''}`}>
+                        {r.label}
+                    </button>
+                ))}
+            </div>
+        </Section>
+    );
+}
+
 const signed = (points) => (points > 0 ? `+${points}` : `${points}`);
 
 export default function Settings({ preferences, onPreferencesChange, onEnemyOnlyChange, voice, onTeach, onForgetWord, stats, onExport, onImport, onReset, onLoadStarterPack, starterBusy }) {
@@ -156,6 +189,7 @@ export default function Settings({ preferences, onPreferencesChange, onEnemyOnly
                     </div>
                 </Section>
 
+                <ScreenRotation />
                 <AppUpdates />
 
                 <Section id="settings-reset" title="Reset" danger>

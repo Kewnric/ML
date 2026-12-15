@@ -105,7 +105,8 @@ math, and **Settings → Meta tiers** turns it off.
 
 ## Screen and pictures
 
-- The app is landscape-only and uses the whole screen, edge to edge: it runs under the camera hole (punch hole
+- The app turns with your phone, portrait or landscape (it follows the phone's auto-rotate). **Settings → Screen
+  rotation** can keep it in **Landscape** or **Portrait** instead. It uses the whole screen, edge to edge: it runs under the camera hole (punch hole
   or notch) instead of leaving a strip beside it, and the overlay's bubble and panel can sit there too. Swipe from
   an edge to see the status bar. On a phone held sideways the menu becomes a rail on the left (**▶ Game overlay** and **⟳** stay at the top right), notices take one
   line, and the draft board is compact and scrolls away, so your options show on the first screen.
