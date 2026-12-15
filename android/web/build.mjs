@@ -1,7 +1,7 @@
 // Builds the offline web assets that ship inside the Android APK (and in each content update).
 //
 //   src/ (the JunglerOS app)        ->  index.html: one self-contained file, the same one as the repo's index.html
-//   overlay/ (in-game panel)        ->  overlay.html + overlay-assets/
+//   overlay/ (in-game panel)        ->  overlay.html + overlay-assets/ (the app's styles and components)
 //   vision.js, hero-lib.*           ->  as they are (picture recognition and its built-in hero library)
 //   starter-pack/*.json             ->  starter-pack/ (loaded by the app on a fresh install, and from Settings)
 //
@@ -10,7 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -43,13 +43,16 @@ if (!appHtml.includes('<div id="root">')) fail('the app build has no #root eleme
 fs.writeFileSync(path.join(outDir, 'index.html'), appHtml);
 
 // ---------------------------------------------------------------- the overlay
+// The app's Tailwind setup (colours, themes, the landscape screen), looking at the overlay's files too.
+const appTailwind = (await import(pathToFileURL(path.join(repoRoot, 'tailwind.config.js')).href)).default;
+const overlayTailwind = { ...appTailwind, content: [path.join(here, 'overlay/*.{html,jsx,js}'), path.join(repoRoot, 'src/**/*.{js,jsx}')] };
 await build({
     configFile: false,
     root: path.join(here, 'overlay'),
     base: './',
     logLevel: 'warn',
     plugins: [react()],
-    css: { postcss: { plugins: [tailwindcss({ config: path.join(here, 'tailwind.config.cjs') }), autoprefixer()] } },
+    css: { postcss: { plugins: [tailwindcss(overlayTailwind), autoprefixer()] } },
     build: {
         outDir,
         emptyOutDir: false,

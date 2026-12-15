@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
     clearAllyPicks,
     clearSlot,
+    detectFirstPick,
     draftFromPreferences,
     isBanSlot,
     isDraft,
@@ -35,14 +36,16 @@ export function useDraft(preferences, updatePreferences) {
 
     useEffect(() => { storage.write(DRAFT_KEY, draft); }, [draft, storage]);
 
-    const commit = (next) => {
+    const { enemyOnly } = preferences;
+    const commit = (proposed) => {
+        // With both teams on the board, whoever gets the first pick sets who picks first.
+        const next = enemyOnly ? proposed : detectFirstPick(draft, proposed);
         if (next === draft) return false;
         setHistory((past) => [...past.slice(-(HISTORY_LIMIT - 1)), draft]);
         setDraft(next);
         return true;
     };
 
-    const { enemyOnly } = preferences;
     const activeSlot = selectedSlot || nextSlot(draft, { enemyOnly });
 
     return {
@@ -89,7 +92,7 @@ export function useDraft(preferences, updatePreferences) {
                 const result = applyVoiceAction(current, action, { enemyOnly, preferredSlot: preferred, history: past });
                 if (result.draft !== current) {
                     past.push(current);
-                    current = result.draft;
+                    current = enemyOnly ? result.draft : detectFirstPick(current, result.draft);
                     preferred = null;
                 }
                 return result;

@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -78,6 +79,17 @@ class MainActivity : ComponentActivity() {
             .onFailure { toast("Could not save the backup: ${it.message}") }
     }
 
+    // Voice control: the microphone permission, asked the first time voice is turned on.
+    private lateinit var speech: SpeechBridge
+    private val micWaiting = mutableListOf<(Boolean) -> Unit>()
+    private val micPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Refused with "don't ask again" (or twice): Android won't show its prompt any more, so offer the settings page.
+        if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) offerMicSettings()
+        val callbacks = micWaiting.toList()
+        micWaiting.clear()
+        callbacks.forEach { it(granted) }
+    }
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { askForScreenCapture() }
 
@@ -124,7 +136,21 @@ class MainActivity : ComponentActivity() {
                     false
                 }
             }
+
+            // The page's mic test (getUserMedia) asks here; it gets the mic once JunglerOS has the permission.
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+                    withMicPermission { granted ->
+                        if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
+                    }
+                }
+            }
         }
+        speech = SpeechBridge(this, web)
         web.addJavascriptInterface(AppBridge(), "AndroidApp")
 
         val column = LinearLayout(this).apply {
@@ -222,7 +248,18 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) hideSystemBars()
     }
 
+    override fun onStart() {
+        super.onStart()
+        speech.resume()
+    }
+
+    override fun onStop() {
+        speech.pause()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        speech.destroy()
         web.destroy()
         super.onDestroy()
     }
@@ -523,11 +560,32 @@ class MainActivity : ComponentActivity() {
         if (launch != null) startActivity(launch) else moveTaskToBack(true)
     }
 
+    private fun withMicPermission(then: (Boolean) -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            then(true)
+            return
+        }
+        micWaiting.add(then)
+        if (micWaiting.size == 1) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun offerMicSettings() {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle("Allow the microphone")
+            .setMessage("Voice control needs the microphone. Open JunglerOS's settings, tap Permissions › Microphone and choose “Allow only while using the app”. Then turn voice back on.")
+            .setPositiveButton("Open settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
-    /** Called from android-shim.js inside the web app. */
+    /** Called from src/lib/android.js inside the web app. */
     inner class AppBridge {
         @JavascriptInterface
         fun saveFile(name: String, content: String) {
@@ -557,6 +615,29 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun resetContent() {
             runOnUiThread { offerContentReset() }
+        }
+
+        // Voice control (see SpeechBridge). `id` is the page's listening session.
+        @JavascriptInterface
+        fun speechAvailable(): Boolean = speech.available()
+
+        @JavascriptInterface
+        fun speechStart(id: Int, lang: String, partial: Boolean, maxResults: Int, phrasesJson: String) {
+            runOnUiThread {
+                withMicPermission { granted ->
+                    if (granted) speech.start(id, lang, partial, maxResults, phrasesJson) else speech.denied(id)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun speechStop(id: Int) {
+            runOnUiThread { speech.stop(id) }
+        }
+
+        @JavascriptInterface
+        fun speechCancel(id: Int) {
+            runOnUiThread { speech.cancel(id) }
         }
     }
 }

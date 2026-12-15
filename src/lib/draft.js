@@ -56,6 +56,15 @@ export function setBansPerTeam(draft, count) {
 
 export const setFirstPick = (draft, team) => ({ ...draft, firstPick: team });
 
+const pickCount = (draft) => draft.ally.filter(Boolean).length + draft.enemy.filter(Boolean).length;
+
+// The team whose hero goes in first picks first, so the first pick of a draft sets the draft order by itself.
+export function detectFirstPick(before, after) {
+    if (pickCount(before) !== 0 || pickCount(after) !== 1) return after;
+    const team = after.ally.some(Boolean) ? 'ally' : 'enemy';
+    return after.firstPick === team ? after : { ...after, firstPick: team };
+}
+
 // Marks which enemy is their jungler; marking the same hero again clears it. Only you ever set this.
 export const toggleEnemyJungler = (draft, heroId) => ({ ...draft, enemyJungler: draft.enemyJungler === heroId ? null : heroId });
 

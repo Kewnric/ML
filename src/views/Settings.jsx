@@ -1,3 +1,4 @@
+import { nativeSpeech } from '../lib/android.js';
 import { TIER_POINTS } from '../data/tiers.js';
 import { JUNGLE_META, META_BLIND_POINTS, META_POINTS } from '../data/meta.js';
 import { heroName } from '../components/HeroAvatar.jsx';
@@ -76,7 +77,7 @@ export default function Settings({ preferences, onPreferencesChange, onEnemyOnly
 
                 <Section id="settings-voice" title="Voice and mic">
                     <div className="mt-3">
-                        <SettingRow title="Voice control" description="Say hero names to fill slots. It only acts when what you said is clearly a hero or a command, so normal talk is ignored.">
+                        <SettingRow title="Voice control" description={`Say hero names to fill slots. It only acts when what you said is clearly a hero or a command, so normal talk is ignored.${nativeSpeech() ? ' The first time, Android asks to use the microphone: choose "While using the app". It listens with your phone\'s speech recognizer (Speech Services by Google).' : ''}`}>
                             <Switch label={voice.on ? 'On' : 'Off'} checked={voice.on} disabled={!voice.supported} onChange={voice.setOn} />
                         </SettingRow>
                     </div>

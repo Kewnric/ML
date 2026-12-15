@@ -20,7 +20,7 @@ import { downloadFile } from './lib/files.js';
 import { nativeApp, useBackHandler } from './lib/android.js';
 import { STARTER_AUTO_KEY, fetchStarterPack, hasNoRatings, mergeStarterPack } from './lib/starterPack.js';
 import { useDraft } from './hooks/useDraft.js';
-import { useVoiceControl, voiceSupported } from './hooks/useVoiceControl.js';
+import { noVoiceMessage, useVoiceControl, voiceSupported } from './hooks/useVoiceControl.js';
 import { Icons } from './components/Icons.jsx';
 import { heroName } from './components/HeroAvatar.jsx';
 import { AddJunglerModal, ConfirmDialog, CopyTierListModal, ImportDialog, MatchupDialog, NewGroupModal, TeachVoiceModal } from './components/Modals.jsx';
@@ -391,6 +391,7 @@ export default function App() {
             setVoiceOn(on);
         },
         supported: voiceSupported(),
+        unsupportedReason: noVoiceMessage(),
         status: voiceListener.status,
         interim: voiceListener.interim,
         error: voiceListener.error,

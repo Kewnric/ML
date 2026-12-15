@@ -13,9 +13,18 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <!-- So "Game overlay" can open Mobile Legends directly -->
+    <!-- Voice control: say hero names (asked the first time voice is turned on) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The page's mic test (WebView getUserMedia) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <queries>
+        <!-- So "Game overlay" can open Mobile Legends directly -->
         <package android:name="com.mobile.legends" />
+        <!-- So voice control can find the phone's speech recognizer (Speech Services by Google) -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application

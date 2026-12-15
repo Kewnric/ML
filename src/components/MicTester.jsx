@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { VOICE_LANGUAGES } from '../data/voiceCommands.js';
 import { useMicDevices } from '../hooks/useMicLevel.js';
-import { installVoicePack, useVoiceControl, voicePackStatus, voiceSupported } from '../hooks/useVoiceControl.js';
+import { installVoicePack, noVoiceMessage, useVoiceControl, voicePackStatus, voiceSupported } from '../hooks/useVoiceControl.js';
 import { parseVoice } from '../lib/voice.js';
 import { Icons } from './Icons.jsx';
 import { heroName } from './HeroAvatar.jsx';
@@ -138,7 +138,7 @@ export default function MicTester({ preferences, onPreferencesChange, voiceOn, o
                     <button type="button" aria-pressed={hearing} disabled={!voiceSupported()} onClick={startHearing} className="btn">{hearing ? 'Stop listening' : 'Try a command'}</button>
                     <span className="text-sm text-fg-muted">Says what it understood, without touching your draft.</span>
                 </div>
-                {!voiceSupported() && <p className="text-sm text-bad mt-2">Voice commands need Chrome or Edge. This browser has no speech recognition, but the mic test above still works.</p>}
+                {!voiceSupported() && <p className="text-sm text-bad mt-2">{noVoiceMessage()} The mic test above still works.</p>}
                 {recognition.error && <p className="text-sm text-bad mt-2">{recognition.error}</p>}
                 {hearing && <p className="text-sm text-fg-muted italic mt-2 min-h-[1.25rem]">{recognition.interim || (recognition.status === 'listening' ? 'Listening...' : 'Starting...')}</p>}
                 {heard && (

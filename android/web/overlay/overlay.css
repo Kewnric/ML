@@ -1,9 +1,2 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-html, body { margin: 0; background: transparent; color: #f3f4f6; overflow: hidden; -webkit-tap-highlight-color: transparent; }
-.scrollbar-hide::-webkit-scrollbar { display: none; }
-.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-.animate-fadeIn { animation: fadeIn 0.2s ease-out; }
+/* Overlay-only additions to the app's styles (src/index.css): the panel never scrolls as a whole. */
+html, body { overflow: hidden; }

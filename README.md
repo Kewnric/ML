@@ -36,11 +36,11 @@ Researched tiers and quick tips for 45 junglers against every hero (5,940 matchu
 ## On a phone
 
 - Hold a hero for a moment to drag it by touch: from the hero list to a slot, slot to slot, back onto the list to remove it, or onto a tier in Tier lists. Lists scroll when you hold near their edge. A tap still taps.
-- Held sideways (as the Android app always is), the menu becomes a rail on the left and the draft board gets compact, so your options show on the first screen.
+- Held sideways (as the Android app always is), the menu becomes a rail on the left and the Draft screen splits in two: the board on the left, your picks on the right (blind picks before the first enemy pick, then the top pick's sheet and every jungler). Your top pick is always on the first screen, with no scrolling.
 
 ## Draft
 
-- The draft is **enemy-only** by default. Turn on **Your team** to add your team's slots and follow ranked pick order. Turning it off clears your team's picks; Undo brings them back.
+- The draft is **enemy-only** by default. Turn on **Your team** to add your team's slots and follow ranked pick order. Whichever team's hero you enter first is taken as first pick, so the order sets itself (the draft settings can still change it). Turning it off clears your team's picks; Undo brings them back.
 - Tap a slot, then tap a hero. You can also type a name and press Enter to add the top match. On phones the hero list opens as a full-screen sheet.
 - With a mouse you can drag a hero onto any slot, drag between slots to move or swap heroes, and drag a slot back onto the hero list to remove it.
 - **Bans** are optional. Tap a ban slot to enter them in one go; while you do, the list suggests the heroes that counter the most junglers you play. Banned heroes are never suggested.
@@ -53,7 +53,7 @@ Researched tiers and quick tips for 45 junglers against every hero (5,940 matchu
 
 ## Voice control
 
-Turn on **Voice** on the draft board and say hero names to fill slots. It needs a browser with speech recognition, such as Chrome or Edge.
+Turn on **Voice** on the draft board and say hero names to fill slots. It needs a browser with speech recognition, such as Chrome or Edge, or the Android app, which listens with the phone's own speech recognizer and asks for the microphone the first time (see [android/README.md](android/README.md#voice-control)).
 
 | Say | What happens |
 | --- | --- |

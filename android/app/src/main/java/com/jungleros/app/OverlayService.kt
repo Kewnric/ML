@@ -57,6 +57,15 @@ import kotlin.math.roundToInt
 class OverlayService : Service() {
 
     companion object {
+        // The app's colours (src/index.css, the default Ink theme), so the panel's frame matches the page in it.
+        private const val INK = "#0B0D12"
+        private const val INK_SEMI = "#E60B0D12"
+        private const val INK_2 = "#12151C"
+        private const val FG = "#F1EFE8"
+        private const val FG_MUTED = "#9A9890"
+        private const val ACCENT = "#FFE14D"
+        private const val ACCENT_ON = "#15130A"
+        private const val ACCENT_LINE = "#99FFE14D"
         const val ACTION_START = "com.jungleros.app.action.START"
         const val ACTION_STOP = "com.jungleros.app.action.STOP"
         const val EXTRA_RESULT_CODE = "resultCode"
@@ -219,19 +228,19 @@ class OverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             setPadding(dp(10), dp(4), dp(10), dp(4))
-            background = rounded(Color.parseColor("#E60F172A"), dp(14).toFloat(), Color.parseColor("#8022D3EE"))
+            background = rounded(Color.parseColor(INK_SEMI), dp(4).toFloat(), Color.parseColor(ACCENT))
             visibility = View.GONE
         }
         val bubbleIcon = TextView(ui).apply {
             text = "JG"
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(ACCENT_ON))
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#0891B2"))
-                setStroke(dp(2), Color.parseColor("#A5F3FC"))
+                setColor(Color.parseColor(ACCENT))
+                setStroke(dp(2), Color.parseColor(INK))
             }
         }
         bubble = LinearLayout(ui).apply {
@@ -255,13 +264,13 @@ class OverlayService : Service() {
         val grip = TextView(ui).apply {
             text = "⠿  JunglerOS · drag here to move"
             gravity = Gravity.CENTER_VERTICAL
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor(FG_MUTED))
             textSize = 10f
         }
         val bar = LinearLayout(ui).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#1E293B"))
+            setBackgroundColor(Color.parseColor(INK_2))
             setPadding(dp(10), 0, dp(2), 0)
             addView(grip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             addView(barButton("—") { hidePanel() }, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -282,7 +291,7 @@ class OverlayService : Service() {
 
         panel = LinearLayout(ui).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.parseColor("#F2020617"), dp(14).toFloat(), Color.parseColor("#5522D3EE"))
+            background = rounded(Color.parseColor(INK), dp(4).toFloat(), Color.parseColor(ACCENT_LINE))
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
             visibility = View.GONE
@@ -617,7 +626,7 @@ class OverlayService : Service() {
     private fun barButton(label: String, onClick: () -> Unit) = TextView(ui).apply {
         text = label
         gravity = Gravity.CENTER
-        setTextColor(Color.parseColor("#CBD5E1"))
+        setTextColor(Color.parseColor(FG))
         textSize = 14f
         setOnClickListener { onClick() }
     }

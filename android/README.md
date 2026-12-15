@@ -45,14 +45,23 @@ pictures themselves: every ban icon and pick portrait sits at a fixed spot on th
   slots, including bans a player skipped, are recognised too.
 - The pill next to the bubble always shows your top picks, e.g. `Aulus 69 · Popol and Kupa 68`, plus how many enemy
   picks are still **?**.
-- Tap the bubble for the full panel:
-  - **Pick this jungler**: your best available jungler vs the enemy lineup, with the same viability score as the
-    app's Draft screen (your tier lists and comfort, plus the meta when meta tiers are on). Banned or already-picked
-    junglers are skipped. Tap it for every matchup's tier, tip and note, and how the score adds up.
-  - **Best blind pick**: before the first enemy pick, junglers are ranked on their whole tier list, your comfort
-    and the meta.
-  - **Enemy picks / Bans / Your team**: what's on screen right now. Tap any tile to correct it. **+ Add** adds a
-    hero by hand (e.g. without screen capture).
+- Tap the bubble for the full panel. It looks like the app (same fonts, colours and theme) and puts your picks
+  first, so you never scroll to see them:
+  - **Top pick** and the next four: your best available junglers vs the enemy lineup, with the same viability
+    score as the app's Draft screen (your tier lists and comfort, plus the meta when meta tiers are on). Banned or
+    already-picked junglers are skipped. Tap one for every matchup's tier, tip and note, and how the score adds up.
+  - **Blind pick**: before the first enemy pick, junglers are ranked on their whole tier list, your comfort and
+    the meta.
+  - **The board** under them: enemy picks, both teams' bans and your team, as read from the screen. Tap any slot
+    to correct it or name a **?** picture; with screen reading off, tap slots to fill them by hand.
+- **Nothing to set up per draft.** The overlay works out by itself:
+  - **how many bans** each team has (3, 4 or 5, by rank): it shows 3 and grows to 4 or 5 when a fourth or fifth
+    ban appears;
+  - **who picks first**: from which side is choosing when picks start, or, if you open the overlay midway, from
+    how many picks each team has (picks go 1-2-2-2-2-1). Tap **First pick** if it's ever wrong;
+  - **their jungler**: the enemy pick who only jungles (or the only one who can), whose matchup counts 1.5 times.
+    Tap **JG** under another enemy to change it;
+  - **a new draft**: when the draft screen is empty again, last game's fixes are forgotten.
 - It reads the screen about every 0.7 s while the draft is showing and only every 2 s otherwise, with screen
   mirroring paused in between, so it stays light during the match. Nothing is read from chat.
 - **—** collapses back to the bubble, **✕** stops the overlay.
@@ -106,8 +115,21 @@ math, and **Settings → Meta tiers** turns it off.
   background (it doesn't close it). The draft you entered is kept even if Android closes the app.
 - No tap delay, no text selection when you hold a hero, and hover effects only apply with a mouse, so a tap
   doesn't leave anything stuck on the screen.
-- Voice control needs the browser's speech recognition, which Android's in-app browser doesn't have; use the
-  web version for voice.
+
+## Voice control
+
+Turn on **Voice** on the Draft screen (or in **Settings → Voice and mic**) and say hero names to fill slots.
+
+- **The first time**, Android asks *Allow JunglerOS to record audio?*: choose **While using the app**. That's the
+  only permission voice needs.
+- **If you tapped Don't allow** twice, Android stops asking. The app then offers **Open settings**: tap
+  **Permissions → Microphone → Allow only while using the app**, come back and turn Voice on again.
+- It listens with your phone's own speech recognizer (**Speech Services by Google**, part of the Google app), so
+  that needs to be installed and turned on. Without internet it works only if the language is downloaded for
+  offline use (Google app → Settings → Voice → Offline speech recognition).
+- It stops listening while the app is in the background and picks up again when you come back. Game voice chat,
+  calls or a recorder can hold the microphone; voice then says the mic is busy.
+- Voice is for the app. The in-game overlay doesn't need it: it reads the draft from the screen by itself.
 
 ## Updates
 
@@ -133,6 +155,8 @@ installs an APK signed with the same key as the installed app.
 ## Privacy
 
 Screen reading happens entirely on the phone. No screenshots or data are uploaded.
+Voice control sends what you say to your phone's speech recognizer (Google's), the same as voice typing; the app
+gets back only the words.
 Android shows a screen-recording indicator while it's on.
 The only network use is the update check: it downloads `version.json` (and new files) from this repo's GitHub
 release and sends nothing about you or your data.

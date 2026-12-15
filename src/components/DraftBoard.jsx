@@ -101,7 +101,7 @@ export default function DraftBoard({ draftState, enemyOnly, defaultBanCount, dra
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Switch label="Your team" checked={!enemyOnly} onChange={(on) => draftState.setEnemyOnly(!on)} title={enemyOnly ? 'Enemy-only draft. Turn on to also track your team.' : 'Turn off for an enemy-only draft.'} />
                     <Switch label="Bans" checked={bansOn} onChange={draftState.setBanPhase} title={bansOn ? 'Turn off the ban phase' : 'Turn on the ban phase'} />
-                    <Switch label="Voice" checked={voice.on} disabled={!voice.supported} onChange={voice.setOn} title={voice.supported ? 'Say hero names to fill slots' : 'Voice control needs Chrome or Edge'} />
+                    <Switch label="Voice" checked={voice.on} disabled={!voice.supported} onChange={voice.setOn} title={voice.supported ? 'Say hero names to fill slots' : voice.unsupportedReason} />
                     <button type="button" onClick={() => setShowSettings((open) => !open)} aria-expanded={showSettings} aria-label="Draft settings" className="btn btn-quiet !px-2"><Icons.Sliders size={15} /></button>
                     <button type="button" onClick={draftState.undo} disabled={!canUndo} aria-label="Undo" title="Undo" className="btn btn-quiet !px-2"><Icons.RotateCcw size={15} /></button>
                     <button type="button" onClick={draftState.newDraft} className="btn !min-h-[2rem]">New</button>
