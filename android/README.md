@@ -78,6 +78,15 @@ yet** (you cleared your tier lists after that), open the app and use **Settings 
 Empty slots are read as empty, not as heroes: the red "choosing" silhouette of an enemy who hasn't hovered a hero
 yet, and the "?" circle of a player who couldn't or didn't ban. They aren't counted in "to name".
 
+A hero it can't name for sure shows as **?** with its best guess under it (for example **Nana?**). It isn't
+counted until it's named, and a note under the top picks says how many are left (enemy picks aren't countered yet;
+a ban or teammate could be one of the suggested junglers). Tap the note or the slot to name it: the guess is the
+first suggestion.
+
+Live captures are often a few pixels off from where a screenshot puts the icons (the phone, the notch, a video).
+The overlay looks for each icon around its spot and moves its boxes to where it finds them. It keeps that for
+the next draft, with one setting for the game and one for videos.
+
 ## If tiles show the wrong part of the screen
 
 The slot positions are set for 20:9 phones. On other screens: in a draft, open the panel → **⚙** →

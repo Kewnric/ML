@@ -23,6 +23,9 @@
     'use strict';
 
     const REFS_KEY = 'jos_vision_refs_v1';
+    // How far this phone's captures sit from the layout, per ban row, learned from the bans it recognises.
+    const SHIFT_KEY = 'jos_vision_shift_v1';
+    const MAX_SHIFT = 0.02; // of the screen
     const EMPTY = '__empty__';
     const UNKNOWN = '__unknown__';
 
@@ -196,12 +199,24 @@
     // Accepting a library match: portraits are searched over shifts, so they need a clear lead
     // over the next hero (measured on real draft screens: right answers 0.84-0.99 with a lead of
     // 0.1 or more; unknown skins at most 0.88 with a lead under 0.05).
+    // Ban icons are the standard picture, so a big lead is enough even when a live capture (scaled, JPEG, a pixel
+    // off) brings the score down a little: right answers on live captures measured 0.81-0.86 with leads of 0.15-0.35.
     const LIB_OK = {
-        ban: (sim, margin) => sim >= 0.86 && margin >= 0.1,
+        ban: (sim, margin) => (sim >= 0.86 && margin >= 0.1) || (sim >= 0.76 && margin >= 0.22),
         pick: (sim, margin) => (sim >= 0.83 && margin >= 0.08) || (sim >= 0.75 && margin >= 0.15),
     };
     const LIB_SHORTLIST = 40; // portraits checked at every shift after a first pass at a few
     const LIB_PICKS_PER_READ = 3; // portrait searches per screen read (~0.1 s each); the rest wait a read
+    // A portrait still unknown is searched again a few times (one read can miss: an animation, the glow, badges).
+    const LIB_RETRIES = 8;
+    const LIB_RETRY_GAP = 2; // reads between two searches of the same picture
+    // Two searches agreeing on the same hero, each clearly ahead, also name it.
+    const LIB_AGREE = (sim, margin) => sim >= 0.74 && margin >= 0.1;
+    const BAN_VOTES = 5; // answers remembered per ban slot
+    // Where each try of a pick portrait is searched: the slot as laid out first, then where this group's portraits were
+    // found before, then a little to each side of that (of the slot's width).
+    const PICK_TRIES = [null, [0, 0], [0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07], [0.12, 0], [-0.12, 0]];
+    const PICK_LEARN_SIM = 0.9; // only a close match says where portraits are
     let LIB = null;
     let libLoading = null;
 
@@ -275,6 +290,81 @@
         return { label: top[0].hero, sim, margin, ok: LIB_OK.ban(sim, margin), top: top.slice(0, 6) };
     }
 
+    // Ban icons, searched around their spot too. A capture only a few pixels off from the screenshots the layout was
+    // measured on (another phone, the notch, rounding, a video) drops an icon's match from ~0.9 to ~0.6, which
+    // missed every ban. A few windows against every icon first, then every window against the closest few.
+    const BAN_SHIFTS = [-0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15]; // of the icon's size
+    const BAN_ZOOMS = [0.94, 1, 1.06];
+    const BAN_SHORTLIST = 8;
+    function libBanNear(px, W, H, r) {
+        const L = LIB && LIB.kinds.ban;
+        if (!L || !r) return null;
+        const cx = r.x + r.w / 2;
+        const cy = r.y + r.h / 2;
+        const wins = [];
+        const where = [];
+        const coarse = [];
+        BAN_ZOOMS.forEach((z) => {
+            BAN_SHIFTS.forEach((sx, xi) => {
+                BAN_SHIFTS.forEach((sy, yi) => {
+                    const w = r.w * z;
+                    const h = r.h * z;
+                    const f = feature(px, W, H, { x: cx + sx * r.w - w / 2, y: cy + sy * r.h - h / 2, w, h }, 'ban').f;
+                    if (f.length !== L.dims) return;
+                    if (z === 1 && xi % 2 === 1 && yi % 2 === 1) coarse.push(f);
+                    wins.push(f);
+                    where.push({ dx: (sx * r.w) / W, dy: (sy * r.h) / H });
+                });
+            });
+        });
+        if (!coarse.length) return null;
+        const first = new Float32Array(L.n);
+        for (let j = 0; j < L.n; j++) {
+            let best = -2;
+            for (const f of coarse) best = Math.max(best, libDot(L, f, j));
+            first[j] = best;
+        }
+        const order = Array.from({ length: L.n }, (_, j) => j).sort((a, b) => first[b] - first[a]);
+        const short = order.slice(0, BAN_SHORTLIST);
+        const bestAt = new Map();
+        const sims = short.map((j) => {
+            let best = -2;
+            wins.forEach((f, w) => {
+                const v = libDot(L, f, j);
+                if (v > best) {
+                    best = v;
+                    bestAt.set(j, w);
+                }
+            });
+            return best;
+        });
+        const top = libRank(L, sims, short);
+        if (!top.length) return null;
+        let second = top[1] ? top[1].sim : -2;
+        for (const j of order.slice(BAN_SHORTLIST)) {
+            if (first[j] <= second) break;
+            if (LIB.heroes[L.hero[j]] !== top[0].hero) second = first[j];
+        }
+        const sim = top[0].sim;
+        // Where the winning icon matched best (screen fractions from the expected spot).
+        let win = -1;
+        short.forEach((j, k) => {
+            if (LIB.heroes[L.hero[j]] === top[0].hero && (win < 0 || sims[k] > sims[win])) win = k;
+        });
+        const wAt = win >= 0 ? bestAt.get(short[win]) : undefined;
+        const at = wAt !== undefined ? where[wAt] : null;
+        // Its lead is measured on that window: with every window allowed, some other icon always finds a crop that
+        // looks a bit like it somewhere (which halved the lead of right answers), but not on the icon's own spot.
+        let rival = -2;
+        if (wAt !== undefined) {
+            for (let j = 0; j < L.n; j++) {
+                if (LIB.heroes[L.hero[j]] !== top[0].hero) rival = Math.max(rival, libDot(L, wins[wAt], j));
+            }
+        }
+        const margin = wAt !== undefined ? sim - rival : sim - second;
+        return { label: top[0].hero, sim, margin, ok: LIB_OK.ban(sim, margin), top: top.slice(0, 6), at, spread: sim - second };
+    }
+
     /** Pick portraits: the centre of the slot at small shifts and zooms, against every skin. */
     function libPick(px, W, H, r, kind) {
         const L = LIB && LIB.kinds[kind];
@@ -282,6 +372,7 @@
         const cx = r.x + r.w / 2;
         const cy = r.y + r.h / 2;
         const wins = [];
+        const where = [];
         const coarse = [];
         L.z.forEach((z, zi) => {
             const ww = L.q * r.w * z;
@@ -292,6 +383,7 @@
                     const f = feature(px, W, H, win, kind).f;
                     if (zi === (L.z.length >> 1) && xi % 2 === 0 && yi % 2 === 0) coarse.push(f);
                     wins.push(f);
+                    where.push({ dx: (ux * r.w) / W, dy: (uy * r.w) / H });
                 });
             });
         });
@@ -304,9 +396,16 @@
         }
         const order = Array.from({ length: L.n }, (_, j) => j).sort((a, b) => first[b] - first[a]);
         const short = order.slice(0, LIB_SHORTLIST);
+        const bestAt = new Map();
         const sims = short.map((j) => {
             let best = -2;
-            for (const f of wins) best = Math.max(best, libDot(L, f, j));
+            wins.forEach((f, w) => {
+                const v = libDot(L, f, j);
+                if (v > best) {
+                    best = v;
+                    bestAt.set(j, w);
+                }
+            });
             return best;
         });
         const top = libRank(L, sims, short);
@@ -319,7 +418,13 @@
         }
         const sim = top[0].sim;
         const margin = sim - second;
-        return { label: top[0].hero, sim, margin, ok: LIB_OK.pick(sim, margin), top: top.slice(0, 6) };
+        // Where the winning picture matched best (screen fractions from the centre of r).
+        let win = -1;
+        short.forEach((j, k) => {
+            if (LIB.heroes[L.hero[j]] === top[0].hero && (win < 0 || sims[k] > sims[win])) win = k;
+        });
+        const at = win >= 0 && bestAt.has(short[win]) ? where[bestAt.get(short[win])] : null;
+        return { label: top[0].hero, sim, margin, ok: LIB_OK.pick(sim, margin), top: top.slice(0, 6), at };
     }
 
     // ------------------------------------------------------------------ compact storage
@@ -367,6 +472,42 @@
     // ------------------------------------------------------------------ engine
     function createEngine(storage) {
         const store = storage || window.localStorage;
+        // How far off this phone's captures are from the layout, per group (screen fractions): one set for the game
+        // itself ("full") and one for videos inside black bars ("crop"). Bans move their row's boxes; picks only move
+        // where their portrait is searched (their pictures are also compared with each other from read to read).
+        let shift = { full: {}, crop: {} };
+        try {
+            const saved = JSON.parse(store.getItem(SHIFT_KEY) || '{}');
+            if (saved && typeof saved === 'object') shift = { full: { ...(saved.full || {}) }, crop: { ...(saved.crop || {}) } };
+        } catch (e) {
+            shift = { full: {}, crop: {} };
+        }
+        const clampShift = (v) => Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Number(v) || 0));
+        const shiftOf = (src, g) => {
+            const sh = (shift[src] || {})[g];
+            return { dx: clampShift(sh && sh.dx), dy: clampShift(sh && sh.dy) };
+        };
+        const shifted = (layout, src) => {
+            const out = { ...layout };
+            ['banA', 'banE'].forEach((g) => {
+                const b = layout[g];
+                const { dx, dy } = shiftOf(src, g);
+                if (b && (dx || dy)) out[g] = { x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy };
+            });
+            return out;
+        };
+        // Pictures found a little off their spot move their group halfway there (so one odd read can't throw it).
+        let shiftSaved = 0;
+        function learnShift(src, group, at, absolute) {
+            if (!at || !shift[src]) return;
+            const cur = shiftOf(src, group);
+            if (absolute) at = { dx: at.dx - cur.dx, dy: at.dy - cur.dy };
+            shift[src] = { ...shift[src], [group]: { dx: clampShift(cur.dx + at.dx / 2), dy: clampShift(cur.dy + at.dy / 2) } };
+            if (Date.now() - shiftSaved > 5000) {
+                shiftSaved = Date.now();
+                try { store.setItem(SHIFT_KEY, JSON.stringify(shift)); } catch (e) { /* not kept */ }
+            }
+        }
         const seeds = SEEDS.map((r) => ({ ...r, seed: true, f: dequantize(r.q, r.s) }));
         let refs = [];
         try {
@@ -396,6 +537,8 @@
         let frameNo = 0; // draft-screen reads so far
         let autoLearn = true;
         let libBudget = 0; // portrait searches left in this read
+        let wasVisible = false; // the last read was the draft screen
+        let nearSearch = false; // look for bans around their spot in this read (not on every other screen: it's slow)
 
         const allRefs = (kind) => seeds.filter((r) => r.k === kind).concat(refs.filter((r) => r.k === kind));
 
@@ -445,6 +588,9 @@
             return thumbCanvas.toDataURL('image/jpeg', 0.8);
         }
 
+        // The colour between the ban icons. A row can sit a few pixels off (another phone, a video), and the gaps are
+        // narrow, so each row is also tried a little to either side (the whole row at once).
+        const LANDMARK_SLIDE = [0, -0.06, 0.06, -0.12, 0.12]; // of a ban cell's width
         function checkLandmark(px, W, H, layout, colours) {
             let ok = 0;
             let total = 0;
@@ -452,12 +598,18 @@
                 const box = layout[g];
                 const cw = (box.x1 - box.x0) / SLOTS_PER_GROUP;
                 const cy = ((box.y0 + box.y1) / 2) * H;
-                for (let i = 1; i < SLOTS_PER_GROUP; i++) {
-                    const cx = (box.x0 + i * cw) * W;
-                    const c = avgColor(px, W, H, cx - 2, cy - 3, 4, 6);
-                    total++;
-                    if (Math.hypot(c[0] - want[0], c[1] - want[1], c[2] - want[2]) < LANDMARK_TOLERANCE) ok++;
-                }
+                let best = 0;
+                LANDMARK_SLIDE.forEach((sl) => {
+                    let n = 0;
+                    for (let i = 1; i < SLOTS_PER_GROUP; i++) {
+                        const cx = (box.x0 + (i + sl) * cw) * W;
+                        const c = avgColor(px, W, H, cx - 2, cy - 3, 4, 6);
+                        if (Math.hypot(c[0] - want[0], c[1] - want[1], c[2] - want[2]) < LANDMARK_TOLERANCE) n++;
+                    }
+                    best = Math.max(best, n);
+                });
+                ok += best;
+                total += SLOTS_PER_GROUP - 1;
             });
             return { ok, total, visible: ok >= 5 };
         }
@@ -491,6 +643,8 @@
         }
 
         const isHeroLabel = (l) => !!l && l !== EMPTY && l !== UNKNOWN;
+        // A sure answer: close enough to a taught or built-in empty picture, or accepted by the library's own rules.
+        const sure = (res, kind) => !!res.label && (res.lib || (res.sim >= THRESHOLD[kind].sim && res.margin >= THRESHOLD[kind].margin));
 
         /** Is `hero` named in another pick slot? (A hero can only be picked once per game.) */
         function pickedElsewhere(slot, hero) {
@@ -498,19 +652,50 @@
         }
 
         /** Ban icons: always the hero's standard picture, so plain recognition (2 reads in a row). */
+        // Live captures differ a little from read to read, so one read can fall short of naming an icon. A ban is
+        // named by the latest answer given at least twice in the last few reads, and once named it keeps its name
+        // while its picture stays the same (a ban icon doesn't change once it's in).
         function updateBan(slot, f, res) {
-            const t = THRESHOLD[slot.kind];
-            const id = res.label && res.sim >= t.sim && res.margin >= t.margin ? res.label : UNKNOWN;
-            if (id === slot.cand) slot.candN++;
+            const id = sure(res, slot.kind) ? res.label : UNKNOWN;
+            slot.votes = [...(slot.votes || []), id].slice(-BAN_VOTES);
+            const count = (v) => slot.votes.filter((x) => x === v).length;
+            let next = null;
+            if (id !== UNKNOWN && res.sim >= 0.95) next = id;
             else {
-                slot.cand = id;
-                slot.candN = 1;
+                for (let k = slot.votes.length - 1; k >= 0 && !next; k--) {
+                    if (slot.votes[k] !== UNKNOWN && count(slot.votes[k]) >= 2) next = slot.votes[k];
+                }
+                const keepName = isHeroLabel(slot.label) && slot.namedF && dot(slot.namedF, f) >= SAME_PICTURE;
+                if (!next && count(UNKNOWN) >= 3 && !keepName) next = UNKNOWN;
             }
-            const instant = id !== UNKNOWN && res.sim >= 0.95;
-            if ((slot.candN >= 2 || instant) && slot.label !== id) setLabel(slot, id, false);
+            if (next && slot.label !== next) {
+                setLabel(slot, next, false);
+                slot.namedF = f;
+            }
             if (slot.label === id) slot.sim = res.sim;
             slot.feat = f;
             refreshThumb(slot, f);
+        }
+
+        /** Searches the library for a pick slot's picture, and names it on a sure answer or two agreeing ones. */
+        function lookUpPick(slot) {
+            const lr = libLookup(slot);
+            if (!lr) return false;
+            if (lr.ok && lr.at && lr.sim >= PICK_LEARN_SIM) learnShift(slot.src, slot.group, lr.at, true);
+            if (!lr.ok && LIB_AGREE(lr.sim, lr.margin)) {
+                slot.agree = slot.agree && slot.agree.hero === lr.label ? { hero: lr.label, n: slot.agree.n + 1 } : { hero: lr.label, n: 1 };
+            }
+            const agreed = slot.agree && slot.agree.hero === lr.label && slot.agree.n >= 2;
+            if (!lr.ok && !agreed) return false;
+            setLabel(slot, lr.label, false);
+            slot.sim = lr.sim;
+            return true;
+        }
+
+        // Time to search this picture (again)? A new picture always; the same unknown one a few more times.
+        function libDue(slot, f) {
+            if (!(slot.libF && dot(slot.libF, f) >= SAME_PICTURE)) return true;
+            return (slot.libTries || 0) < LIB_RETRIES && frameNo - (slot.libAt || 0) >= LIB_RETRY_GAP;
         }
 
         /**
@@ -551,13 +736,9 @@
                     slot.cand = null;
                     slot.candN = 0;
                 }
-                if (slot.label === UNKNOWN && libBudget > 0 && !(slot.libF && dot(slot.libF, f) >= SAME_PICTURE)) {
+                if (slot.label === UNKNOWN && libBudget > 0 && libDue(slot, f)) {
                     libBudget--;
-                    const lr = libLookup(slot);
-                    if (lr && lr.ok) {
-                        setLabel(slot, lr.label, false);
-                        slot.sim = lr.sim;
-                    }
+                    lookUpPick(slot);
                 }
                 if (slot.learn) {
                     const { hero } = slot.learn;
@@ -582,12 +763,39 @@
         }
 
         /** Library match for a slot's current picture (kept on the slot for suggestions). */
-        function libLookup(slot) {
+        function libLookup(slot, px, W, H) {
             if (!LIB || !slot.feat) return null;
+            const frame = px ? { px, W, H } : lastFrame;
+            // How many times this same picture was searched, and when (for searching an unknown one again).
+            const same = slot.libF && dot(slot.libF, slot.feat) >= SAME_PICTURE;
+            slot.libTries = (same ? slot.libTries || 0 : 0) + 1;
+            slot.libAt = frameNo;
             let lr = null;
-            if (slot.kind === 'ban') lr = libBan(slot.feat);
-            else if (lastFrame && lastFrame.px && slot.rect) lr = libPick(lastFrame.px, lastFrame.W, lastFrame.H, slot.rect, slot.kind);
+            if (slot.kind === 'ban') {
+                lr = libBan(slot.feat);
+                if (!(lr && lr.ok) && nearSearch && frame && frame.px) {
+                    // Not at the exact spot: look around it (once per picture: a placed ban doesn't change).
+                    const kept = slot.banNear && dot(slot.banNear.f, slot.feat) >= 0.95 ? slot.banNear.lr : undefined;
+                    // (A kept answer doesn't vote on where the row is again: it was measured from before.)
+                    const near = kept !== undefined ? kept && { ...kept, at: null } : libBanNear(frame.px, frame.W, frame.H, slot.rect);
+                    if (kept === undefined) slot.banNear = { f: slot.feat, lr: near };
+                    if (near && (!lr || near.sim > lr.sim)) lr = near;
+                }
+            } else if (frame && frame.px && slot.rect) {
+                // Each new try of the same picture looks somewhere else (the capture can be a few pixels off).
+                const sh = shiftOf(slot.src, slot.group);
+                const tries = Math.abs(sh.dx) + Math.abs(sh.dy) < 0.001 ? PICK_TRIES.filter((t, k) => k !== 1) : PICK_TRIES;
+                const t = tries[(slot.libTries - 1) % tries.length];
+                const r = slot.rect;
+                const bx = t ? sh.dx + (t[0] * r.w) / frame.W : 0;
+                const by = t ? sh.dy + (t[1] * r.w) / frame.H : 0;
+                lr = libPick(frame.px, frame.W, frame.H, { x: r.x + bx * frame.W, y: r.y + by * frame.H, w: r.w, h: r.h }, slot.kind);
+                // (Where it was found, from the slot as laid out.)
+                if (lr && lr.at) lr.at = { dx: lr.at.dx + bx, dy: lr.at.dy + by };
+            }
             slot.libTop = lr ? lr.top : null;
+            // The closest answer any try of this picture gave (tries look a little to the sides, most of them off).
+            if (!same || !slot.libBest || (lr && lr.sim >= slot.libBest.sim)) slot.libBest = lr ? { top: lr.top, sim: lr.sim } : null;
             slot.libF = slot.feat;
             return lr;
         }
@@ -606,11 +814,10 @@
                 return;
             }
             // The built-in library knows every skin on the wiki.
-            const lr = libBudget > 0 ? (libBudget--, libLookup(slot)) : null;
-            if (lr && lr.ok) {
-                setLabel(slot, lr.label, false);
-                slot.sim = lr.sim;
-                return;
+            slot.agree = null;
+            if (libBudget > 0) {
+                libBudget--;
+                if (lookUpPick(slot)) return;
             }
             // Swapped in from a teammate's slot?
             for (const o of (continuous ? Object.values(slots) : [])) {
@@ -652,10 +859,13 @@
         }
 
         /** Reads every slot of one picture of the screen (nothing is remembered yet). */
-        function readBoard(px, W, H, layout, colours, excl) {
+        function readBoard(px, W, H, measured, colours, excl, src) {
+            const layout = shifted(measured, src);
             const landmark = checkLandmark(px, W, H, layout, colours);
+            nearSearch = landmark.visible || wasVisible;
             const results = [];
             const glows = {};
+            const shiftVotes = [];
             let strong = 0;
             let heroes = 0;
             GROUP_KEYS.forEach((g) => {
@@ -663,6 +873,7 @@
                     const slot = slots[g + i];
                     const r = slotRect(g, layout[g], i, W, H);
                     slot.rect = r;
+                    slot.src = src;
                     slot.covered = excl.some((e) => overlaps(e, [r.x / W, r.y / H, (r.x + r.w) / W, (r.y + r.h) / H]));
                     if (slot.covered) continue;
                     const { f, spread, flat2 } = feature(px, W, H, r, slot.kind);
@@ -681,14 +892,16 @@
                     }
                     // A flat, featureless or single-colour crop can't be a hero picture.
                     let res = spread < 3 || flat2 < FLAT_EMPTY || emptyRow ? { label: EMPTY, sim: 1, margin: 1 } : bestMatch(f, slot.kind);
-                    const t = THRESHOLD[slot.kind];
                     // (Not when it is sure the slot is empty; the built-in empty pictures alone don't count.)
-                    if (slot.kind === 'ban' && !(res.label && res.sim >= t.sim && res.margin >= t.margin)) {
+                    if (slot.kind === 'ban' && !sure(res, slot.kind)) {
                         slot.feat = f;
-                        const lr = libLookup(slot);
-                        if (lr && lr.ok) res = { label: lr.label, sim: lr.sim, margin: lr.margin, lib: true };
+                        const lr = libLookup(slot, px, W, H);
+                        if (lr && lr.ok) {
+                            res = { label: lr.label, sim: lr.sim, margin: lr.margin, lib: true };
+                            if (lr.at && lr.label !== EMPTY) shiftVotes.push({ g, at: lr.at });
+                        }
                     }
-                    if (res.label && res.sim >= t.sim && res.margin >= t.margin) {
+                    if (sure(res, slot.kind)) {
                         strong++;
                         if (res.label !== EMPTY) heroes++;
                     }
@@ -697,7 +910,17 @@
             });
             // The draft screen: its colours where the bans are, or at least three heroes recognised for sure. (Empty
             // slots alone don't count: any dark or plain screen, like a black loading screen, looks "empty".)
-            return { landmark, results, glows, strong, visible: landmark.visible || heroes >= 3 };
+            const visible = landmark.visible || heroes >= 3;
+            // Bans found off their spot move their row, once it's clearly the draft screen.
+            if (visible) {
+                ['banA', 'banE'].forEach((g) => {
+                    const votes = shiftVotes.filter((v) => v.g === g).map((v) => v.at);
+                    if (!votes.length) return;
+                    const mid = (list) => list.slice().sort((a, b) => a - b)[list.length >> 1];
+                    learnShift(src, g, { dx: mid(votes.map((v) => v.dx)), dy: mid(votes.map((v) => v.dy)) });
+                });
+            }
+            return { landmark, results, glows, strong, visible };
         }
 
         // A video of the draft screen (YouTube, a screen recording) sits inside black bars: at the sides on a wide
@@ -755,7 +978,7 @@
 
             const excl = frame.excl || [];
             if (opts && opts.autoLearn !== undefined) autoLearn = !!opts.autoLearn;
-            let pass = readBoard(px, W, H, layout, colours, excl);
+            let pass = readBoard(px, W, H, layout, colours, excl, 'full');
             // Not the draft screen as it is: maybe a video of one (YouTube, a recording) with black bars around it.
             // Read the picture inside the bars instead.
             if (!pass.visible) {
@@ -769,7 +992,7 @@
                     cctx.drawImage(cbmp, 0, 0);
                     const cpx = cctx.getImageData(0, 0, box.w, box.h).data;
                     const cexcl = excl.map(([a, b, c, d]) => [(a * W - box.x) / box.w, (b * H - box.y) / box.h, (c * W - box.x) / box.w, (d * H - box.y) / box.h]);
-                    const inner = readBoard(cpx, box.w, box.h, layout, colours, cexcl);
+                    const inner = readBoard(cpx, box.w, box.h, layout, colours, cexcl, 'crop');
                     if (inner.visible) {
                         pass = inner;
                         bmp.close && bmp.close();
@@ -778,6 +1001,7 @@
                 }
             }
             const { landmark, results, glows, strong, visible } = pass;
+            wasVisible = visible;
             if (visible) {
                 frameNo++;
                 libBudget = LIB_PICKS_PER_READ;
@@ -808,6 +1032,8 @@
             slot.thumb = thumb;
             slot.thumbFeat = slot.feat;
             slot.learn = null;
+            slot.votes = [hero, hero];
+            slot.namedF = slot.feat;
             if (slot.kind !== 'ban') {
                 slot.stableF = slot.feat;
                 slot.pendF = null;
@@ -825,8 +1051,8 @@
             const kinds = slot.kind === 'ban' ? ['ban'] : ['pickE', 'pickA'];
             const best = new Map();
             // The library's closest heroes first (worked out now if this picture wasn't looked up yet).
-            const fresh = slot.libTop && slot.libF && dot(slot.libF, slot.feat) >= SAME_PICTURE;
-            const top = fresh ? slot.libTop : (libLookup(slot) || {}).top;
+            const fresh = slot.libBest && slot.libF && dot(slot.libF, slot.feat) >= SAME_PICTURE;
+            const top = fresh ? slot.libBest.top : (libLookup(slot) || {}).top;
             (top || []).forEach(({ hero, sim }) => best.set(hero, sim));
             kinds.forEach((k) => {
                 const penalty = k === slot.kind ? 0 : 0.05; // the other side's portraits are cropped a bit differently
@@ -853,9 +1079,25 @@
                     s.prevStable = null;
                     s.settled = null;
                     s.learn = null;
+                    s.votes = [];
+                    s.agree = null;
+                    s.libF = null;
                 }
             });
             return before - refs.length;
+        }
+
+        // For a picture it can't name for sure: the library's best guess, when it is a fair bit ahead of the next hero
+        // and not already named in another slot (a hero is picked or banned once a game).
+        const GUESS_SIM = 0.72;
+        const GUESS_LEAD = 0.04;
+        function guessFor(s) {
+            const fresh = s.libBest && s.libF && s.feat && dot(s.libF, s.feat) >= SAME_PICTURE;
+            if (!fresh) return null;
+            const named = new Set(Object.values(slots).filter((o) => o !== s && isHeroLabel(o.label)).map((o) => o.label));
+            const top = s.libBest.top.filter((t) => !named.has(t.hero));
+            if (!top[0] || top[0].sim < GUESS_SIM) return null;
+            return !top[1] || top[0].sim - top[1].sim >= GUESS_LEAD ? top[0].hero : null;
         }
 
         function view() {
@@ -863,7 +1105,8 @@
                 const out = [];
                 for (let i = 0; i < SLOTS_PER_GROUP; i++) {
                     const s = slots[g + i];
-                    out.push({ id: s.id, group: g, i, kind: s.kind, label: s.label, sim: s.sim, thumb: s.thumb, covered: s.covered, canTeach: !!s.feat, skin: !!s.skin, picking: !!s.selecting });
+                    const guess = s.label === UNKNOWN ? guessFor(s) : null;
+                    out.push({ id: s.id, group: g, i, kind: s.kind, label: s.label, sim: s.sim, thumb: s.thumb, covered: s.covered, canTeach: !!s.feat, skin: !!s.skin, picking: !!s.selecting, guess });
                 }
                 return out;
             });
@@ -896,5 +1139,5 @@
         };
     }
 
-    window.JOSVision = { createEngine, loadLibrary, _lib: { get: () => LIB, libPick, libBan, feature }, GROUPS, GROUP_KEYS, DEFAULT_LAYOUT, DEFAULT_LANDMARK, EMPTY, UNKNOWN, slotRect, REFS_KEY };
+    window.JOSVision = { createEngine, loadLibrary, _lib: { get: () => LIB, libPick, libBan, libBanNear, feature }, GROUPS, GROUP_KEYS, DEFAULT_LAYOUT, DEFAULT_LANDMARK, EMPTY, UNKNOWN, slotRect, REFS_KEY };
 })();

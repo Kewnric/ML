@@ -218,6 +218,32 @@ function TopPicks({ scoring, hasData, enemyCount, metaOn, thumbs, onOpen }) {
     );
 }
 
+// Heroes on screen it couldn't name yet don't count in the picks above: an unnamed enemy isn't countered, and an
+// unnamed ban or ally pick could be the very jungler at the top. One tap names the first one.
+function UnnamedNote({ unnamed, banCount, onName }) {
+    const enemy = unnamed.enemy.length;
+    const bans = unnamed.allyBans.filter((i) => i < banCount).length + unnamed.enemyBans.filter((i) => i < banCount).length;
+    const ally = unnamed.ally.length;
+    if (!enemy && !bans && !ally) return null;
+    const parts = [];
+    if (enemy) parts.push(`${enemy} enemy pick${enemy > 1 ? 's' : ''}`);
+    if (bans) parts.push(`${bans} ban${bans > 1 ? 's' : ''}`);
+    if (ally) parts.push(`${ally} of your team`);
+    const first = enemy ? ['enemy', unnamed.enemy[0]]
+        : unnamed.allyBans.some((i) => i < banCount) ? ['allyBans', unnamed.allyBans.find((i) => i < banCount)]
+            : unnamed.enemyBans.some((i) => i < banCount) ? ['enemyBans', unnamed.enemyBans.find((i) => i < banCount)]
+                : ['ally', unnamed.ally[0]];
+    return (
+        <button type="button" onClick={() => onName(first[0], first[1])} className="w-full flex items-center gap-1.5 border border-accent bg-ink-3 px-2 py-1 text-left active:bg-ink-4">
+            <span className="display text-accent text-base leading-none shrink-0">?</span>
+            <span className="text-[11px] leading-snug flex-1 min-w-0">
+                <span className="text-fg">Not named yet: {parts.join(', ')}.</span>{' '}
+                <span className="text-fg-muted">{enemy ? 'Not countered in these picks' : 'Could be one of these picks'} until named. Tap to name.</span>
+            </span>
+        </button>
+    );
+}
+
 // ------------------------------------------------------------------ board
 // One slot: the hero it holds, or the picture on screen while it isn't named yet ("?").
 function Slot({ slot, heroId, group, index, size, team, jungler, onTap, onToggleJungler, thumbs }) {
@@ -227,7 +253,7 @@ function Slot({ slot, heroId, group, index, size, team, jungler, onTap, onToggle
     const border = heroId || unknown ? (team === 'enemy' ? 'border-enemy' : team === 'ally' ? 'border-ally' : 'border-line-strong') : 'border-dashed border-line-strong';
     return (
         <div className="min-w-0 flex flex-col items-center gap-0.5">
-            <button type="button" onClick={() => onTap(group, index)} aria-label={`${SLOT_NAMES[group]} ${index + 1}: ${heroId ? heroName(heroId) : unknown ? 'not named yet' : 'empty'}`}
+            <button type="button" onClick={() => onTap(group, index)} aria-label={`${SLOT_NAMES[group]} ${index + 1}: ${heroId ? heroName(heroId) : unknown ? `not named yet${slot.guess ? `, maybe ${slot.guess}` : ''}` : 'empty'}`}
                 className={`relative border ${isBan ? '' : 'border-2'} ${border} bg-ink-2 overflow-hidden flex items-center justify-center ${glowing ? 'slot-active' : ''} ${slot && slot.covered ? 'opacity-40' : ''}`}
                 style={{ width: size, height: size }}>
                 {heroId ? (
@@ -244,7 +270,7 @@ function Slot({ slot, heroId, group, index, size, team, jungler, onTap, onToggle
             </button>
             {!isBan && (
                 <span className="w-full text-center label text-[10px] normal-case tracking-normal text-fg-muted truncate" style={{ maxWidth: size + 6 }}>
-                    {heroId ? heroName(heroId) : unknown ? 'Tap to name' : ''}
+                    {heroId ? heroName(heroId) : unknown ? (slot.guess ? `${slot.guess}?` : 'Tap to name') : ''}
                 </span>
             )}
             {team === 'enemy' && heroId && (
@@ -589,7 +615,23 @@ function OverlayApp() {
         }
         return mergeSlots(screen, manual);
     }, [slots, manual, reading]);
-    const banCount = detectBanCount(board, reading ? 0 : 1);
+    // Slots with a hero on screen that isn't named yet: they still count as filled (a 4th or 5th ban that can't be
+    // named still means 4 or 5 bans), but not in the scores, so the overlay says so.
+    const unnamed = useMemo(() => {
+        const out = { enemy: [], ally: [], allyBans: [], enemyBans: [] };
+        if (reading) {
+            slots.forEach((s) => {
+                const group = SCREEN_TO_DRAFT[s.group];
+                if (s.label === V.UNKNOWN && !s.covered && out[group] && !board[group][s.i]) out[group].push(s.i);
+            });
+        }
+        return out;
+    }, [slots, board, reading]);
+    const seenBoard = useMemo(() => {
+        const mark = (group) => board[group].map((id, i) => id || (unnamed[group].includes(i) ? '?' : null));
+        return { ...board, allyBans: mark('allyBans'), enemyBans: mark('enemyBans') };
+    }, [board, unnamed]);
+    const banCount = detectBanCount(seenBoard, reading ? 0 : 1);
     const firstPick = firstPickSet || firstPickSeen;
     const guessedJungler = guessEnemyJungler(board.enemy, lanesOf);
     const enemyJungler = junglerSet === undefined ? guessedJungler : junglerSet && board.enemy.includes(junglerSet) ? junglerSet : null;
@@ -625,7 +667,7 @@ function OverlayApp() {
 
     const publishSlots = () => {
         const v = engine.view();
-        const key = v.map((s) => `${s.label}|${s.covered ? 1 : 0}|${s.picking ? 1 : 0}|${s.thumb ? s.thumb.length : 0}`).join(',');
+        const key = v.map((s) => `${s.label}|${s.guess || ''}|${s.covered ? 1 : 0}|${s.picking ? 1 : 0}|${s.thumb ? s.thumb.length : 0}`).join(',');
         if (key !== slotsKey.current) {
             slotsKey.current = key;
             setSlots(v);
@@ -753,6 +795,7 @@ function OverlayApp() {
                             </div>
                         )}
                         <TopPicks scoring={scoring} hasData={hasData} enemyCount={enemyCount} metaOn={data.prefs.metaTiers} thumbs={thumbs} onOpen={(id) => { setDetailId(id); setView('detail'); }} />
+                        <UnnamedNote unnamed={unnamed} banCount={banCount} onName={(group, index) => setPicker({ group, index })} />
                         <Board board={board} slots={slots} banCount={banCount} firstPick={firstPick} firstPickAuto={!firstPickSet} enemyJungler={enemyJungler} junglerAuto={junglerSet === undefined}
                             reading={reading} thumbs={thumbs} onTap={(group, index) => setPicker({ group, index })} onToggleJungler={toggleJungler} onCycleFirstPick={cycleFirstPick} />
                         <div className="flex gap-1.5">
