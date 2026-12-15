@@ -324,7 +324,10 @@ class OverlayService : Service() {
         w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BASE_FLAGS, PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        if (Build.VERSION.SDK_INT >= 28) {
+        // The bubble and panel can go anywhere, beside the camera hole too.
+        if (Build.VERSION.SDK_INT >= 30) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= 28) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
     }
@@ -466,7 +469,11 @@ class OverlayService : Service() {
         scanBusy = true
         scanStartedAt = now
         val hide = hidePanel && panelOpen
-        if (hide) panel.visibility = View.INVISIBLE
+        if (hide) {
+            panel.visibility = View.INVISIBLE
+            // Whatever happens to the read, the panel comes back.
+            main.postDelayed({ if (panelOpen && panel.visibility == View.INVISIBLE) panel.visibility = View.VISIBLE }, 2500)
+        }
         main.postDelayed({
             cap.grab { frame ->
                 if (hide && panelOpen) panel.visibility = View.VISIBLE

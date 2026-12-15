@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -124,6 +125,15 @@ object Updater {
             main.post { callback(outcome) }
         }
     }
+
+    /** The latest APK, for the browser (when the in-app install can't finish). */
+    const val APK_NAME = "JunglerOS.apk"
+
+    fun openApkInBrowser(ctx: Context): Boolean = runCatching {
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.UPDATE_BASE + APK_NAME)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.isSuccess
 
     /** Download the release APK and hand it to Android's installer. [done] gets an error message, or null. */
     fun downloadAndInstall(ctx: Context, release: Release, progress: (Int) -> Unit, done: (String?) -> Unit) {

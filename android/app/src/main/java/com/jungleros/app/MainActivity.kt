@@ -14,6 +14,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -42,6 +43,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Open the app and check for updates right away (from the overlay's settings). */
         const val EXTRA_CHECK_UPDATES = "check_updates"
+
+        // The app's colours (src/index.css, the default Ink theme), for the few native bits around the page.
+        private const val INK = "#0B0D12"
+        private const val INK_2 = "#12151C"
+        private const val FG = "#F1EFE8"
+        private const val FG_MUTED = "#9A9890"
+        private const val LINE_STRONG = "#52F1EFE8"
+        private const val ACCENT = "#FFE14D"
+        private const val ACCENT_ON = "#15130A"
+        private const val ENEMY = "#FF5F45"
     }
 
     private lateinit var web: WebView
@@ -107,7 +118,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F172A")) }
+        useWholeScreen()
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor(INK)) }
 
         web = WebView(this)
         Web.configure(web)
@@ -164,10 +176,11 @@ class MainActivity : ComponentActivity() {
             text = "▶  Game overlay"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(ACCENT_ON))
             background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#0891B2"))
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor(ACCENT))
             }
             elevation = dp(6).toFloat()
             setPadding(dp(18), 0, dp(18), 0)
@@ -187,10 +200,14 @@ class MainActivity : ComponentActivity() {
             },
         )
 
+        // Room is only kept for system bars on screen (none while they're hidden), never for the camera hole: the page
+        // runs under it, edge to edge. The insets stop here, so the page doesn't keep a gap for it either.
+        // The keyboard still pushes the page up (drawing edge to edge, Android no longer does that by itself).
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+            WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
         hideSystemBars()
@@ -232,6 +249,20 @@ class MainActivity : ComponentActivity() {
             checkForUpdates(manual = true)
         } else if (Updater.shouldAutoCheck(this)) {
             checkForUpdates(manual = false)
+        }
+    }
+
+    /** Draw under the camera hole (punch hole or notch) too, on every side, instead of leaving a strip beside it. */
+    private fun useWholeScreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
         }
     }
 
@@ -300,8 +331,8 @@ class MainActivity : ComponentActivity() {
                 "JunglerOS can watch the pick/ban screen and fill in enemy picks and bans for you. " +
                     "Android will ask to let it see your screen; choose “Entire screen”. " +
                     "Everything stays on this phone and nothing is uploaded.\n\n" +
-                    "The first time a hero shows up, tap its “?” tile in the overlay and pick the hero; " +
-                    "after that it's recognised automatically.\n\n" +
+                    "Heroes are recognised from built-in pictures of every hero and skin. If one still shows “?”, " +
+                    "tap it in the overlay and pick the hero once: it's known from then on.\n\n" +
                     "Choose “Manual only” to tap heroes in yourself instead.",
             )
             .setPositiveButton("Continue") { _, _ -> screenCaptureLauncher.launch(ScreenCapturer.consentIntent(this)) }
@@ -316,7 +347,7 @@ class MainActivity : ComponentActivity() {
 
     private fun buildBanner(): LinearLayout {
         bannerText = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(FG))
             textSize = 13f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -324,10 +355,10 @@ class MainActivity : ComponentActivity() {
         bannerAction = Button(this).apply {
             isAllCaps = false
             textSize = 13f
-            setTextColor(Color.parseColor("#0F172A"))
+            setTextColor(Color.parseColor(ACCENT_ON))
             background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#A5F3FC"))
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor(ACCENT))
             }
             minWidth = 0
             minimumWidth = 0
@@ -338,13 +369,16 @@ class MainActivity : ComponentActivity() {
             text = "✕"
             textSize = 15f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#CFFAFE"))
+            setTextColor(Color.parseColor(FG_MUTED))
             setOnClickListener { hideBanner() }
         }
         banner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#0E7490"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(INK_2))
+                setStroke(dp(1), Color.parseColor(ACCENT))
+            }
             setPadding(dp(16), dp(6), dp(4), dp(6))
             visibility = View.GONE
             addView(bannerText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -371,11 +405,11 @@ class MainActivity : ComponentActivity() {
             text = "⟳"
             textSize = 22f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#67E8F9"))
+            setTextColor(Color.parseColor(ACCENT))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1E293B"))
-                setStroke(dp(1), Color.parseColor("#334155"))
+                setColor(Color.parseColor(INK_2))
+                setStroke(dp(1), Color.parseColor(LINE_STRONG))
             }
             elevation = dp(6).toFloat()
             contentDescription = "Check for updates"
@@ -386,8 +420,8 @@ class MainActivity : ComponentActivity() {
         updateDot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F43F5E"))
-                setStroke(dp(2), Color.parseColor("#0F172A"))
+                setColor(Color.parseColor(ENEMY))
+                setStroke(dp(2), Color.parseColor(INK))
             }
             elevation = dp(7).toFloat()
             visibility = View.GONE
@@ -535,8 +569,19 @@ class MainActivity : ComponentActivity() {
             .show()
         Updater.downloadAndInstall(this, r, progress = { bar.progress = it }) { error ->
             runCatching { dialog.dismiss() }
-            if (error != null) toast("Update failed: $error")
+            if (error != null) offerBrowserDownload("The update couldn't be downloaded: $error")
         }
+    }
+
+    /** When the in-app update can't finish: the same APK from the browser installs over this one. */
+    private fun offerBrowserDownload(why: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("Update didn't install")
+            .setMessage("$why\n\nYou can download it in your browser instead and open the file: it installs over this one and keeps your matchups.")
+            .setPositiveButton("Download in browser") { _, _ -> Updater.openApkInBrowser(this) }
+            .setNegativeButton("Later", null)
+            .show()
     }
 
     /**

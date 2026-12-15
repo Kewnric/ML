@@ -1134,6 +1134,11 @@
             sampleLandmark,
             refs: () => refs.map(({ f, ...r }) => r),
             slotRect,
+            // Forget where icons were found (one group, or all): positions set by hand start from where they're set.
+            resetShift: (group) => {
+                shift = group ? { full: { ...shift.full, [group]: undefined }, crop: { ...shift.crop, [group]: undefined } } : { full: {}, crop: {} };
+                try { store.setItem(SHIFT_KEY, JSON.stringify(shift)); } catch (e) { /* not kept */ }
+            },
             // pictures: skin portraits (each is kept as-is and mirrored, hence / 2)
             library: () => (LIB ? { made: LIB.made, heroes: LIB.heroes.length, pictures: LIB.kinds.pickE ? LIB.kinds.pickE.n / 2 : 0 } : null),
         };

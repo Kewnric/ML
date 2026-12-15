@@ -105,9 +105,11 @@ math, and **Settings → Meta tiers** turns it off.
 
 ## Screen and pictures
 
-- The app is landscape-only and uses the whole screen (swipe from an edge to see the status bar). On a phone
-  held sideways the menu becomes a rail on the left (**▶ Game overlay** and **⟳** stay at the top right), notices take one
+- The app is landscape-only and uses the whole screen, edge to edge: it runs under the camera hole (punch hole
+  or notch) instead of leaving a strip beside it, and the overlay's bubble and panel can sit there too. Swipe from
+  an edge to see the status bar. On a phone held sideways the menu becomes a rail on the left (**▶ Game overlay** and **⟳** stay at the top right), notices take one
   line, and the draft board is compact and scrolls away, so your options show on the first screen.
+- Links to other sites (a hero wiki, GitHub) open in your browser.
 - Hero portraits load from Moonton's site. If one can't load, the hero's icon from the Mobile Legends wiki is used
   instead (`src/data/wikiIcons.js`, refreshed by `tools/hero_icons.py`). The pages send no referrer
   (`<meta name="referrer" content="no-referrer">`), because the wiki refuses its pictures to sites that identify
@@ -163,8 +165,11 @@ The app updates itself from this repo's **android-latest** release, which the bu
   content update, which installs nothing and never asks.
 - **⟳** (top right, next to **▶ Game overlay**) checks right away and applies what it finds in the same tap; if there's
   nothing new it shows which app and content build you have. In the overlay: **Settings → check for updates**.
-- **Settings → App updates** has **Check for updates**, **Copy download link** (if an app update won't install,
-  paste it in your browser, download `JunglerOS.apk` and open it: it installs over the app and keeps your data)
+- **If an app update can't download or install**, the app offers **Download in browser** (a notification does
+  too, when Android's installer gives up): download `JunglerOS.apk` and open it. It installs over the app and keeps
+  your data.
+- **Settings → App updates** has **Check for updates**, **Copy download link** (the same download, to paste in
+  your browser)
   and **Use the built-in pages**, in case a content update ever breaks the app. The next check downloads the
   latest again.
 

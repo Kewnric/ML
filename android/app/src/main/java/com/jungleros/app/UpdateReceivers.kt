@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
@@ -26,8 +27,28 @@ class InstallResultReceiver : BroadcastReceiver() {
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown error"
                 Toast.makeText(context, "Update failed: $why", Toast.LENGTH_LONG).show()
+                notifyBrowserDownload(context, why)
             }
         }
+    }
+
+    /** The install didn't go through (storage, a blocked install): the same APK from the browser installs over this one. */
+    private fun notifyBrowserDownload(context: Context, why: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            context, 4, Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.UPDATE_BASE + Updater.APK_NAME)),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, "updates")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("JunglerOS update didn't install")
+            .setContentText("Tap to download it in your browser, then open the file.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$why\n\nTap to download it in your browser, then open the file: it installs over this one and keeps your matchups."))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { nm.notify(78, notification) }
     }
 }
 

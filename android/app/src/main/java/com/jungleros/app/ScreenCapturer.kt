@@ -21,6 +21,7 @@ import android.util.Log
 import android.view.WindowManager
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /** Full size of the screen in its current rotation, in pixels. */
 fun WindowManager.screenSize(): Point =
@@ -192,10 +193,16 @@ class ScreenCapturer(
         attached = false
     }
 
+    /**
+     * The mirror's size: the screen scaled down, keeping its shape. Each side is rounded to the nearest even number:
+     * cutting 1220 * 0.472 = 575.8 down to 574 changed the shape, so Android drew the screen 2 px narrower with black
+     * edges, and every icon sat a few pixels off where the overlay looks for it.
+     */
     private fun captureSize(): Point {
         val s = windowManager.screenSize()
         val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(s.x, s.y))
-        return Point(((s.x * scale).toInt() / 2) * 2, ((s.y * scale).toInt() / 2) * 2)
+        val even = { v: Float -> maxOf(2, (v / 2f).roundToInt() * 2) }
+        return Point(even(s.x * scale), even(s.y * scale))
     }
 
     private fun newReader(w: Int, h: Int): ImageReader {

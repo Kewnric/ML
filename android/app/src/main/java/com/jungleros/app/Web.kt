@@ -2,6 +2,7 @@ package com.jungleros.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -43,9 +44,17 @@ object Web {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
             loader.shouldInterceptRequest(request.url)
 
-        // Stay on the app's own pages.
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-            request.url.host != HOST
+        // The app's own pages load here. A link you tap to anywhere else (a hero wiki, GitHub) opens in the browser:
+        // before, it did nothing at all.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            if (url.host == HOST) return false
+            val web = url.scheme == "http" || url.scheme == "https" || url.scheme == "mailto"
+            if (web && request.isForMainFrame && request.hasGesture()) {
+                runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            return true
+        }
     }
 
     /** Serves web/ files from the downloaded update; returns null to fall back to the built-in copy. */

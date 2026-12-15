@@ -443,6 +443,7 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
     const layout = settings.layout;
     const box = layout[editing];
     const setBox = (key, val) => setSettings((s) => {
+        engine.resetShift(editing); // moved by hand: no automatic correction on top
         const b = { ...s.layout[editing], [key]: val };
         if (b.x0 > b.x1) [b.x0, b.x1] = key === 'x0' ? [b.x0, b.x0] : [b.x1, b.x1];
         if (b.y0 > b.y1) [b.y0, b.y1] = key === 'y0' ? [b.y0, b.y0] : [b.y1, b.y1];
@@ -515,7 +516,7 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
             </div>
             <div className="flex gap-1">
                 <button type="button" onClick={useColours} disabled={!snapshot} className="btn flex-1 !min-h-[1.75rem] !text-[11px] !px-1 disabled:opacity-40">Remember this screen</button>
-                <button type="button" onClick={() => setSettings((s) => ({ ...s, layout: V.DEFAULT_LAYOUT, landmark: V.DEFAULT_LANDMARK }))} className="btn flex-1 !min-h-[1.75rem] !text-[11px] !px-1">Reset positions</button>
+                <button type="button" onClick={() => { engine.resetShift(); setSettings((s) => ({ ...s, layout: V.DEFAULT_LAYOUT, landmark: V.DEFAULT_LANDMARK })); }} className="btn flex-1 !min-h-[1.75rem] !text-[11px] !px-1">Reset positions</button>
             </div>
             <p className="text-[11px] text-fg-faint leading-snug">&ldquo;Remember this screen&rdquo; is only needed if the draft screen is never found (for example the game changed its colours): use it on a draft snapshot.</p>
 
