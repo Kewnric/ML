@@ -340,22 +340,17 @@ class MainActivity : ComponentActivity() {
             openGame()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Read the draft automatically?")
-            .setMessage(
-                "JunglerOS can watch the pick/ban screen and fill in enemy picks and bans for you. " +
-                    "Android will ask to let it see your screen; choose “Entire screen”. " +
-                    "Everything stays on this phone and nothing is uploaded.\n\n" +
-                    "Heroes are recognised from built-in pictures of every hero and skin. If one still shows “?”, " +
-                    "tap it in the overlay and pick the hero once: it's known from then on.\n\n" +
-                    "Choose “Manual only” to tap heroes in yourself instead.",
-            )
-            .setPositiveButton("Continue") { _, _ -> screenCaptureLauncher.launch(ScreenCapturer.consentIntent(this)) }
-            .setNegativeButton("Manual only") { _, _ ->
-                ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START))
-                openGame()
-            }
-            .show()
+        // The overlay always reads the draft by itself, so there's no question of ours first: only Android's own
+        // "share your screen" confirmation, which no app can skip or have remembered. (Two prompts in a row read as
+        // being asked twice.) Saying no there still starts the overlay, to fill in by hand.
+        try {
+            screenCaptureLauncher.launch(ScreenCapturer.consentIntent(this))
+            toast("Tap Start so the overlay can read the draft. Nothing leaves your phone.")
+        } catch (e: Exception) {
+            ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START))
+            toast("This phone can't share its screen with JunglerOS: the overlay works in manual mode")
+            openGame()
+        }
     }
 
     // ------------------------------------------------------------------ updates

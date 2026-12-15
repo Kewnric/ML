@@ -22,7 +22,10 @@ jungler from your own tier lists, without leaving the game.
 - Tap **▶ Game overlay** (the glowing button at the top right). Allow, in order:
   1. **Display over other apps** (Android settings screen; turn it on for JunglerOS, then go back).
   2. **Notifications** (keeps the overlay running; you can stop it from the notification).
-  3. **Screen capture**: pick **Entire screen**. This lets it see the draft. Choose **Manual only** if you'd rather tap heroes in yourself.
+  3. **Share your screen** (Android's own *Start recording or casting?* prompt): tap **Start**. That's the only
+     screen-sharing question: reading the draft is always on. Android asks it each time screen sharing starts (no
+     app can have it remembered); while the overlay keeps sharing, tapping **▶ Game overlay** again asks nothing.
+     Tap **Cancel** to fill in heroes by hand instead.
 - Mobile Legends opens with a round **JG** bubble under the draft timer. Drag it anywhere; it remembers where.
 
 ## During a draft

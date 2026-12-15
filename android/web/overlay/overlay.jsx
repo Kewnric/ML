@@ -98,7 +98,8 @@ const loadData = () => {
 const loadSettings = () => {
     const s = readJSON(SETTINGS_KEY, {}) || {};
     return {
-        autoScan: s.autoScan !== false,
+        // Reading the draft by itself is always on (it used to have a switch; one left off is ignored).
+        autoScan: true,
         autoLearn: s.autoLearn !== false,
         layout: { ...V.DEFAULT_LAYOUT, ...(s.layout || {}) },
         landmark: s.landmark || V.DEFAULT_LANDMARK,
@@ -472,10 +473,7 @@ function SettingsView({ settings, setSettings, capture, scan, snapshot, engine, 
             </div>
 
             <div className="panel p-2 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                    <div><div className="font-semibold text-fg">Read the draft automatically</div><div className="text-[11px] text-fg-muted">About every 0.7 s on the draft screen, every 2 s otherwise.</div></div>
-                    <Switch label={settings.autoScan ? 'On' : 'Off'} checked={settings.autoScan} onChange={(v) => setSettings((s) => ({ ...s, autoScan: v }))} />
-                </div>
+                <div className="text-[11px] text-fg-muted leading-snug">The draft is read by itself while screen reading is on: about every 0.7 s on the draft screen, every 2 s otherwise.</div>
                 <div className="flex items-center justify-between gap-2">
                     <div><div className="font-semibold text-fg">Learn new skins by itself</div><div className="text-[11px] text-fg-muted">When a named enemy changes skin, remember the new picture.</div></div>
                     <Switch label={settings.autoLearn ? 'On' : 'Off'} checked={settings.autoLearn} onChange={(v) => setSettings((s) => ({ ...s, autoLearn: v }))} />
@@ -657,7 +655,7 @@ function OverlayApp() {
     useEffect(() => { document.documentElement.dataset.theme = data.prefs.theme; }, [data.prefs.theme]);
     useEffect(() => { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }, [settings]);
     useEffect(() => { native('setBadge', badgeText(scoring, board, hasData)); }, [scoring, board, hasData]);
-    useEffect(() => { native('setAutoScan', !!(settings.autoScan && reading), active ? ACTIVE_MS : IDLE_MS); }, [settings.autoScan, reading, active]);
+    useEffect(() => { native('setAutoScan', reading, active ? ACTIVE_MS : IDLE_MS); }, [reading, active]);
 
     const newDraft = () => {
         setManual(emptySlots());
@@ -771,8 +769,8 @@ function OverlayApp() {
     });
     const toggleJungler = (heroId) => setJunglerSet(enemyJungler === heroId ? null : heroId);
 
-    const dot = !reading ? 'bg-fg-faint' : !settings.autoScan ? 'bg-accent' : scan && scan.visible ? 'bg-good listen-dot' : 'bg-line-strong';
-    const status = !reading ? 'Manual · tap to read screen' : !settings.autoScan ? 'Paused' : scan && scan.visible ? 'Reading draft' : 'Waiting for draft';
+    const dot = !reading ? 'bg-fg-faint' : scan && scan.visible ? 'bg-good listen-dot' : 'bg-line-strong';
+    const status = !reading ? 'Manual · tap to read screen' : scan && scan.visible ? 'Reading draft' : 'Waiting for draft';
     const enemyCount = board.enemy.filter(Boolean).length;
 
     return (
