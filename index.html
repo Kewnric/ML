@@ -3,14 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- The hero pictures come from the Mobile Legends wiki, which refuses images to pages that
+         say which site they're on (hotlink protection). Send no referrer so they load in the app. -->
+    <meta name="referrer" content="no-referrer">
     <title>JunglerOS - Tactical Draft Engine</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script id="tw-config">
         // "short:" classes apply on screens under 600px tall, such as a phone in landscape.
+        // hover: styles apply only with a mouse, so a tap on a phone doesn't leave them stuck on.
         // (The Android build sets the same in android/web/tailwind.config.cjs.)
-        if (window.tailwind) tailwind.config = { theme: { extend: { screens: { short: { raw: '(max-height: 600px)' } } } } };
+        if (window.tailwind) tailwind.config = { future: { hoverOnlyWhenSupported: true }, theme: { extend: { screens: { short: { raw: '(max-height: 600px)' } } } } };
     </script>
     
     <!-- React & ReactDOM -->
@@ -47,6 +51,13 @@
             background-color: rgba(6, 182, 212, 0.1);
             border-color: rgba(6, 182, 212, 0.5);
         }
+
+        /* Touch screens: no double-tap zoom or tap delay (pinch zoom still works), no text
+           selection or "save image" pop-ups when holding a hero to drag it. */
+        html, body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+        #root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        #root input, #root textarea, #root select { -webkit-user-select: text; user-select: text; }
+        #root img { -webkit-user-drag: none; }
     </style>
 </head>
 <body>
@@ -480,7 +491,9 @@
             const imgSrc = getHeroImage(name, customImages);
             useEffect(() => { setImgError(false); }, [name, imgSrc]);
 
+            // Tooltips follow a mouse only: on a touch screen a tap would leave one stuck on the screen.
             const handleMouseEnter = (e) => {
+                if (e.pointerType && e.pointerType !== 'mouse') return;
                 if (showTooltip && !isUnpicked && setTooltip) {
                     const rect = e.target.getBoundingClientRect();
                     setTooltip({
@@ -495,13 +508,13 @@
             const handleMouseLeave = () => { if (setTooltip) setTooltip(prev => ({ ...prev, visible: false })); };
 
             return (
-                <div className={`relative group flex flex-col items-center ${className}`} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
+                <div className={`relative group flex flex-col items-center ${className}`} onPointerEnter={handleMouseEnter} onPointerLeave={handleMouseLeave}>
                     <div className={`${sizeClasses[size]} rounded-xl shadow-lg flex items-center justify-center font-bold text-white overflow-hidden bg-slate-800 border border-white/10 relative transition-all duration-200 group-hover:scale-110 group-hover:shadow-cyan-500/20 group-hover:border-white/30`}>
-                        {!isUnpicked && !imgError && imgSrc ? (<img src={imgSrc} alt={name} loading="lazy" className="w-full h-full object-cover" onError={() => setImgError(true)} />) : (<span className="z-10">{initials}</span>)}
+                        {!isUnpicked && !imgError && imgSrc ? (<img src={imgSrc} alt={name} loading="lazy" draggable={false} referrerPolicy="no-referrer" className="w-full h-full object-cover" onError={() => setImgError(true)} />) : (<span className="z-10">{initials}</span>)}
                         {(isUnpicked || imgError || !imgSrc) && <div className={`absolute inset-0 bg-gradient-to-br from-slate-700 to-slate-800`}></div>}
                         <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
                     </div>
-                    {onEditNote && !isUnpicked && (<button onClick={(e) => { e.stopPropagation(); onEditNote(); }} className="absolute -top-2 -right-2 z-20 bg-yellow-500 text-black p-1 rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-yellow-400" title="Add Quick Tip"><Icons.Pencil size={10} /></button>)}
+                    {onEditNote && !isUnpicked && (<button onClick={(e) => { e.stopPropagation(); onEditNote(); }} className="absolute -top-2 -right-2 z-20 bg-yellow-500 text-black p-1 rounded-full shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity hover:bg-yellow-400" title="Add Quick Tip"><Icons.Pencil size={10} /></button>)}
                 </div>
             );
         };
@@ -510,8 +523,20 @@
 
         function App() {
             const [view, setView] = useState('draft'); 
-            const [enemySlots, setEnemySlots] = useState([null, null, null, null, null]);
-            const [allySlots, setAllySlots] = useState([null, null, null, null]);
+            // The draft is kept on the phone, so it's still there when you come back to the app.
+            const DRAFT_KEY = 'jos_draft_v1';
+            const loadDraft = (side, n) => {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+                    const list = saved && Array.isArray(saved[side]) ? saved[side] : [];
+                    return Array.from({ length: n }, (_, i) => (list[i] && ALL_HEROES.find(h => h.name === list[i])) || null);
+                } catch (e) { return Array(n).fill(null); }
+            };
+            const [enemySlots, setEnemySlots] = useState(() => loadDraft('enemy', 5));
+            const [allySlots, setAllySlots] = useState(() => loadDraft('ally', 4));
+            useEffect(() => {
+                try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ enemy: enemySlots.map(h => h && h.name), ally: allySlots.map(h => h && h.name) })); } catch (e) { /* storage full */ }
+            }, [enemySlots, allySlots]);
             const [addTarget, setAddTarget] = useState('enemy');
             const [profiles, setProfiles] = useState(null);
             const [selectedRoleFilter, setSelectedRoleFilter] = useState('All');
@@ -653,74 +678,189 @@
                 (side === 'ally' ? setAllySlots : setEnemySlots)(next);
             };
 
-            // Drag Handlers
+            // --- DRAG AND DROP ---
+            // One set of drop rules for both ways of dragging: the mouse (HTML drag and drop) and a
+            // finger (hold a hero for a moment, then move it; phones have no HTML drag and drop).
+            // A drag carries { hero, source, index }; drop targets are marked data-drop="…".
+            const dropOnSlot = (p, index, side = 'enemy') => {
+                let enemy = [...enemySlots], ally = [...allySlots];
+                const target = side === 'ally' ? ally : enemy;
+                if (p.source === 'slot' || p.source === 'ally_slot') {
+                    const from = p.source === 'ally_slot' ? ally : enemy;
+                    const moved = from[p.index];
+                    // Dropping on a filled slot swaps the two heroes.
+                    from[p.index] = from === target && p.index === index ? moved : target[index];
+                    target[index] = moved;
+                } else if (p.source.includes('pool') && p.hero) {
+                    // One hero can only be in one slot.
+                    enemy = enemy.map(s => (s && s.name === p.hero.name ? null : s));
+                    ally = ally.map(s => (s && s.name === p.hero.name ? null : s));
+                    (side === 'ally' ? ally : enemy)[index] = p.hero;
+                } else return;
+                setEnemySlots(enemy); setAllySlots(ally);
+            };
+            const dropOnDraftPool = (p) => {
+                if (p.source === 'slot' || p.source === 'ally_slot') clearSlot(p.source === 'ally_slot' ? 'ally' : 'enemy', p.index);
+            };
+            const setTier = (name, tier) => {
+                if (!editorJungler) return;
+                const d = { ...matchupData };
+                d[editorJungler] = { ...(d[editorJungler] || {}) };
+                if (d[editorJungler][name] && d[editorJungler][name].tier === tier) return;
+                d[editorJungler][name] = { ...(d[editorJungler][name] || {}), tier, sp: undefined };
+                saveToStorage(d);
+            };
+            const unrank = (name) => {
+                if (!editorJungler || !matchupData[editorJungler] || !matchupData[editorJungler][name]) return;
+                const d = { ...matchupData };
+                d[editorJungler] = { ...d[editorJungler] };
+                delete d[editorJungler][name];
+                saveToStorage(d);
+            };
+            const dropOnUnranked = (p) => { if (p.source === 'tier_item' && p.hero) unrank(p.hero.name); };
+            const dropOnTier = (p, tier) => { if (p.hero) setTier(p.hero.name, tier); };
+            const applyDrop = (p, key) => {
+                if (!p || !key) return;
+                const [kind, a, b] = key.split(':');
+                if (kind === 'slot') dropOnSlot(p, Number(b), a);
+                else if (kind === 'pool') dropOnDraftPool(p);
+                else if (kind === 'tier') dropOnTier(p, a);
+                else if (kind === 'unranked') dropOnUnranked(p);
+            };
+
+            // Mouse
             const handleDragStart = (e, hero, source, index = null) => {
                 e.dataTransfer.setData('hero', JSON.stringify(hero));
                 e.dataTransfer.setData('source', source);
-                e.dataTransfer.setData('side', source === 'ally_slot' ? 'ally' : 'enemy');
                 if (index !== null) e.dataTransfer.setData('slotIndex', index);
                 setIsDragging(true); setDraggingSource(source);
             };
             const handleDragEnd = () => { setIsDragging(false); setDraggingSource(null); };
-            
-            const handleDropOnSlot = (e, index, side = 'enemy') => {
-                e.preventDefault();
-                const heroData = e.dataTransfer.getData('hero');
-                const source = e.dataTransfer.getData('source');
-                let enemy = [...enemySlots], ally = [...allySlots];
-                const target = side === 'ally' ? ally : enemy;
-                if (source === 'slot' || source === 'ally_slot') {
-                    const from = source === 'ally_slot' ? ally : enemy;
-                    const oldIndex = parseInt(e.dataTransfer.getData('slotIndex'));
-                    const moved = from[oldIndex];
-                    from[oldIndex] = null; target[index] = moved;
-                } else if (source.includes('pool')) {
-                    if (!heroData) return handleDragEnd();
-                    const hero = JSON.parse(heroData);
-                    // One hero can only be in one slot.
-                    enemy = enemy.map(s => (s && s.name === hero.name ? null : s));
-                    ally = ally.map(s => (s && s.name === hero.name ? null : s));
-                    (side === 'ally' ? ally : enemy)[index] = hero;
-                }
-                setEnemySlots(enemy); setAllySlots(ally);
-                handleDragEnd();
+            const readDrag = (e) => {
+                const hero = e.dataTransfer.getData('hero');
+                return { hero: hero ? JSON.parse(hero) : null, source: e.dataTransfer.getData('source') || '', index: parseInt(e.dataTransfer.getData('slotIndex')) };
             };
-            const handleDropOnDraftPool = (e) => {
-                e.preventDefault();
-                const source = e.dataTransfer.getData('source');
-                if (source === 'slot' || source === 'ally_slot') clearSlot(source === 'ally_slot' ? 'ally' : 'enemy', parseInt(e.dataTransfer.getData('slotIndex')));
-                handleDragEnd();
+            const dropProps = (key) => ({
+                'data-drop': key,
+                onDragOver: (e) => e.preventDefault(),
+                onDrop: (e) => { e.preventDefault(); e.stopPropagation(); applyDrop(readDrag(e), key); handleDragEnd(); },
+            });
+
+            // Finger
+            const touchMode = useMemo(() => !!(window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches), []);
+            const [ghost, setGhost] = useState(null);       // the hero under your finger while dragging
+            const [dropHover, setDropHover] = useState(null); // the drop target under your finger
+            const touchDrag = useRef(null);
+            const applyDropRef = useRef(applyDrop);
+            applyDropRef.current = applyDrop;
+            const dropKeyAt = (x, y) => {
+                const el = document.elementFromPoint(x, y);
+                const t = el && el.closest('[data-drop]');
+                return t ? t.getAttribute('data-drop') : null;
             };
-            const handleDropOnUnranked = (e) => {
-                e.preventDefault();
-                const source = e.dataTransfer.getData('source');
-                const heroData = e.dataTransfer.getData('hero');
-                if (source === 'tier_item' && editorJungler && heroData) {
-                    const hero = JSON.parse(heroData);
-                    const d = { ...matchupData };
-                    if (d[editorJungler]) { delete d[editorJungler][hero.name]; saveToStorage(d); }
-                }
-                handleDragEnd();
+            const startTouchDrag = (e, hero, source, index) => {
+                if (e.touches.length !== 1) { touchDrag.current = null; return; }
+                const t = e.touches[0];
+                const d = { p: { hero, source, index }, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, active: false };
+                clearTimeout(touchDrag.current && touchDrag.current.timer);
+                d.timer = setTimeout(() => {
+                    d.active = true;
+                    setIsDragging(true); setDraggingSource(source); setTooltipState(prev => ({ ...prev, visible: false }));
+                    setGhost({ name: hero.name, role: hero.role, x: d.x, y: d.y });
+                    setDropHover(dropKeyAt(d.x, d.y));
+                    try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) { /* no vibration */ }
+                    // Scroll a list when the finger rests near its top or bottom edge.
+                    const tick = () => {
+                        if (touchDrag.current !== d) return;
+                        const el = document.elementFromPoint(d.x, d.y);
+                        const box = el && el.closest('[data-autoscroll]');
+                        if (box) {
+                            const r = box.getBoundingClientRect(); const edge = 48;
+                            if (d.y < r.top + edge) box.scrollTop -= Math.ceil((r.top + edge - d.y) / 4);
+                            else if (d.y > r.bottom - edge) box.scrollTop += Math.ceil((d.y - (r.bottom - edge)) / 4);
+                        }
+                        d.raf = requestAnimationFrame(tick);
+                    };
+                    d.raf = requestAnimationFrame(tick);
+                }, 300);
+                touchDrag.current = d;
             };
-            const handleDropOnTier = (e, tier) => {
-                e.preventDefault();
-                if (!editorJungler) return;
-                const heroData = e.dataTransfer.getData('hero');
-                if (!heroData) return;
-                const hero = JSON.parse(heroData);
-                const d = { ...matchupData };
-                if (!d[editorJungler]) d[editorJungler] = {};
-                d[editorJungler][hero.name] = { ...(d[editorJungler][hero.name] || {}), tier, sp: undefined };
-                saveToStorage(d);
-                handleDragEnd();
+            const dragProps = (hero, source, index = null) => {
+                if (!hero) return {};
+                return {
+                    draggable: !touchMode,
+                    onDragStart: (e) => handleDragStart(e, hero, source, index),
+                    onDragEnd: handleDragEnd,
+                    onTouchStart: (e) => startTouchDrag(e, hero, source, index),
+                    onContextMenu: (e) => e.preventDefault(),
+                };
             };
+            useEffect(() => {
+                const stop = (d) => {
+                    clearTimeout(d.timer); cancelAnimationFrame(d.raf);
+                    touchDrag.current = null;
+                    if (d.active) { setGhost(null); setDropHover(null); setIsDragging(false); setDraggingSource(null); }
+                };
+                const move = (e) => {
+                    const d = touchDrag.current; if (!d) return;
+                    const t = e.touches[0]; d.x = t.clientX; d.y = t.clientY;
+                    if (!d.active) {
+                        // Moved before the hold finished: it's a scroll, not a drag.
+                        if (Math.hypot(d.x - d.x0, d.y - d.y0) > 10) stop(d);
+                        return;
+                    }
+                    if (e.cancelable) e.preventDefault();
+                    setGhost(g => (g ? { ...g, x: d.x, y: d.y } : g));
+                    setDropHover(dropKeyAt(d.x, d.y));
+                };
+                const end = (e) => {
+                    const d = touchDrag.current; if (!d) return;
+                    const wasActive = d.active;
+                    stop(d);
+                    if (!wasActive) return;
+                    if (e.cancelable) e.preventDefault(); // no tap after a drag
+                    applyDropRef.current(d.p, dropKeyAt(d.x, d.y));
+                };
+                const cancel = () => { if (touchDrag.current) stop(touchDrag.current); };
+                document.addEventListener('touchmove', move, { passive: false });
+                document.addEventListener('touchend', end, { passive: false });
+                document.addEventListener('touchcancel', cancel);
+                return () => {
+                    document.removeEventListener('touchmove', move);
+                    document.removeEventListener('touchend', end);
+                    document.removeEventListener('touchcancel', cancel);
+                };
+            }, []);
+            const dropRing = (key) => (ghost && dropHover === key ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900' : '');
 
             const updateMatchup = (junglerName, targetName, tier) => {
                 const d = { ...matchupData };
-                if (!d[junglerName]) d[junglerName] = {};
-                d[junglerName][targetName] = { ...(d[junglerName][targetName] || {}), tier };
+                d[junglerName] = { ...(d[junglerName] || {}) };
+                d[junglerName][targetName] = { ...(d[junglerName][targetName] || {}), tier, sp: undefined };
                 saveToStorage(d);
             };
+
+            // Database: tap a hero for its menu (rank, quick tip, tactical note, unrank).
+            const [heroMenu, setHeroMenu] = useState(null);
+            // Draft Lab: tap a "vs" chip to read its quick tip.
+            const [openTip, setOpenTip] = useState(null);
+
+            // Android Back button (MainActivity asks the page first): close the open pop-up, leave quick-rank
+            // mode or go back to the Draft Lab. Returns false when there's nothing to close.
+            const backRef = useRef(null);
+            backRef.current = () => {
+                if (heroMenu) { setHeroMenu(null); return true; }
+                if (editingQuickNoteHero) { setEditingQuickNoteHero(null); return true; }
+                if (editingCommentHero) { setEditingCommentHero(null); return true; }
+                if (isAddingJungler) { setIsAddingJungler(false); return true; }
+                if (view === 'editor' && activeQuickRankTier) { setActiveQuickRankTier(null); return true; }
+                if (view !== 'draft') { setView('draft'); return true; }
+                return false;
+            };
+            useEffect(() => {
+                window.josBack = () => backRef.current();
+                return () => { delete window.josBack; };
+            }, []);
 
             // --- PERFECT BACKUP LOGIC (BLOB) ---
             const handleExport = () => {
@@ -833,9 +973,9 @@
                             if (editorJungler) { quickNote = matchupData[editorJungler]?.[hero.name]?.quickNote; }
                             const used = dragSource === 'draft_pool' && inDraft(hero.name);
                             return (
-                                <div key={hero.name} draggable onDragStart={(e) => handleDragStart(e, hero, dragSource)} onDragEnd={handleDragEnd}
+                                <div key={hero.name} {...dragProps(hero, dragSource)}
                                     onClick={() => clickHandler ? clickHandler(hero) : null}
-                                    className={`cursor-grab active:cursor-grabbing rounded-xl bg-slate-800/50 p-2 short:p-1 border border-white/5 hover:bg-slate-700 transition-all ${used ? 'opacity-30' : ''} ${activeQuickRankTier && view === 'editor' && dragSource === 'unranked_pool' ? 'ring-2 ring-yellow-400 bg-yellow-400/10' : ''}`}>
+                                    className={`cursor-grab active:cursor-grabbing rounded-xl bg-slate-800/50 p-2 short:p-1 border border-white/5 hover:bg-slate-700 transition-all ${used || (ghost && ghost.name === hero.name) ? 'opacity-30' : ''} ${activeQuickRankTier && view === 'editor' && dragSource === 'unranked_pool' ? 'ring-2 ring-yellow-400 bg-yellow-400/10' : ''}`}>
                                     <HeroAvatar name={hero.name} role={hero.role} size="sm" showTooltip={true} quickNote={quickNote} onEditNote={view === 'editor' && editorJungler ? () => { setEditingQuickNoteHero(hero.name); setQuickNoteText(quickNote || ''); } : null} customImages={customImages} setTooltip={setTooltipState} />
                                     <div className="text-[10px] short:text-[9px] text-gray-400 text-center mt-1 short:mt-0.5 truncate w-full">{hero.name}</div>
                                 </div>
@@ -856,10 +996,10 @@
                         </div>
                         <div className="flex items-center gap-3 short:gap-2">
                         <div className="flex bg-slate-800 p-1 rounded-lg">
-                            <button onClick={() => setView('draft')} className={`px-5 py-2 short:px-3 short:py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'draft' ? 'bg-cyan-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Target size={14} /> Draft Lab</button>
-                            <button onClick={() => setView('editor')} className={`px-5 py-2 short:px-3 short:py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'editor' ? 'bg-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Edit3 size={14} /> Database</button>
-                            <button onClick={() => setView('assets')} className={`px-5 py-2 short:px-3 short:py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'assets' ? 'bg-orange-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Image size={14} /> Assets</button>
-                            <button onClick={() => setView('data')} className={`px-5 py-2 short:px-3 short:py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'data' ? 'bg-emerald-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Database size={14} /> Data Hub</button>
+                            <button onClick={() => setView('draft')} className={`px-5 py-2 short:px-3 short:py-2 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'draft' ? 'bg-cyan-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Target size={14} /> Draft Lab</button>
+                            <button onClick={() => setView('editor')} className={`px-5 py-2 short:px-3 short:py-2 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'editor' ? 'bg-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Edit3 size={14} /> Database</button>
+                            <button onClick={() => setView('assets')} className={`px-5 py-2 short:px-3 short:py-2 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'assets' ? 'bg-orange-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Image size={14} /> Assets</button>
+                            <button onClick={() => setView('data')} className={`px-5 py-2 short:px-3 short:py-2 rounded-md text-xs font-bold uppercase tracking-wide transition-all flex items-center gap-2 ${view === 'data' ? 'bg-emerald-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}><Icons.Database size={14} /> Data Hub</button>
                         </div>
                         {nativeApp && (
                             <div className="flex items-center gap-2">
@@ -876,37 +1016,37 @@
                     <main className="flex-1 flex overflow-hidden relative">
                         {view === 'draft' && (
                             <>
-                                <div className={`w-[400px] short:w-[330px] bg-slate-900/50 border-r border-white/10 flex flex-col z-10 transition-colors duration-300 ${draggingSource === 'slot' || draggingSource === 'ally_slot' ? 'bg-red-900/20 border-red-500/30' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={handleDropOnDraftPool}>
+                                <div className={`w-[400px] short:w-[330px] bg-slate-900/50 border-r border-white/10 flex flex-col z-10 transition-colors duration-300 ${draggingSource === 'slot' || draggingSource === 'ally_slot' ? 'bg-red-900/20 border-red-500/30' : ''}`} {...dropProps('pool')}>
                                     <div className="p-5 short:p-2 border-b border-white/10">
                                         <h2 className="text-xs font-bold text-cyan-400 uppercase tracking-widest mb-4 flex items-center gap-2 short:hidden"><Icons.Search size={14}/> Hero Database</h2>
                                         <div className="flex flex-wrap short:flex-nowrap gap-2 short:gap-1 mb-4 short:mb-1.5">
                                             {['All', ...Object.values(HERO_ROLES)].map(role => (
-                                                <button key={role} onClick={() => setSelectedRoleFilter(role)} className={`text-[10px] px-3 py-1.5 short:px-2 short:py-1 rounded border font-semibold transition-all ${selectedRoleFilter === role ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400' : 'border-white/10 text-gray-500 hover:border-white/30'}`}>{role === 'All' ? 'ALL' : role.split(' ')[0]}</button>
+                                                <button key={role} onClick={() => setSelectedRoleFilter(role)} className={`text-[10px] px-3 py-1.5 short:px-2 short:py-1.5 rounded border font-semibold transition-all ${selectedRoleFilter === role ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400' : 'border-white/10 text-gray-500 hover:border-white/30'}`}>{role === 'All' ? 'ALL' : role.split(' ')[0]}</button>
                                             ))}
                                         </div>
                                         {draggingSource === 'slot' || draggingSource === 'ally_slot' ? (<div className="w-full p-3 short:p-1.5 bg-red-500/20 border border-dashed border-red-400 rounded-lg flex items-center justify-center gap-3 animate-pulse"><Icons.Trash2 className="text-red-400" /><span className="text-xs text-red-300 font-bold uppercase">Drop here to remove</span></div>) : (
                                             <div className="w-full p-2 short:p-1 bg-slate-800 border border-dashed border-white/20 rounded-lg flex items-center gap-2 text-gray-500">
                                                 <Icons.Info size={16} className="shrink-0 ml-1" /><span className="text-[11px] font-medium">Tap or drag heroes into</span>
                                                 <div className="ml-auto flex bg-slate-900 rounded p-0.5">
-                                                    <button onClick={() => setAddTarget('enemy')} className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${addTarget === 'enemy' ? 'bg-red-600 text-white' : 'text-gray-400'}`}>Enemy</button>
-                                                    <button onClick={() => setAddTarget('ally')} className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${addTarget === 'ally' ? 'bg-emerald-600 text-white' : 'text-gray-400'}`}>Your team</button>
+                                                    <button onClick={() => setAddTarget('enemy')} className={`px-2.5 py-1.5 rounded text-[10px] font-bold uppercase ${addTarget === 'enemy' ? 'bg-red-600 text-white' : 'text-gray-400'}`}>Enemy</button>
+                                                    <button onClick={() => setAddTarget('ally')} className={`px-2.5 py-1.5 rounded text-[10px] font-bold uppercase ${addTarget === 'ally' ? 'bg-emerald-600 text-white' : 'text-gray-400'}`}>Your team</button>
                                                 </div>
                                             </div>
                                         )}
                                     </div>
-                                    <div className="flex-1 overflow-y-auto scrollbar-hide">{renderHeroPool('draft_pool', selectedRoleFilter, addToDraft)}</div>
+                                    <div className="flex-1 overflow-y-auto scrollbar-hide" data-autoscroll>{renderHeroPool('draft_pool', selectedRoleFilter, addToDraft)}</div>
                                 </div>
-                                <div className="flex-1 p-10 short:p-3 overflow-y-auto bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] scrollbar-hide">
+                                <div className="flex-1 p-10 short:p-3 overflow-y-auto bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] scrollbar-hide" data-autoscroll>
                                     <div className="short:grid short:grid-cols-2 short:gap-4 short:mb-3">
                                     <div className="mb-10 short:mb-0">
                                         <div className="flex items-center justify-between mb-6 short:mb-1.5">
                                             <h2 className="text-lg short:text-sm font-bold text-red-400 flex items-center gap-2"><Icons.Skull size={18} /> ENEMY LINEUP</h2>
-                                            <button onClick={() => { setEnemySlots([null,null,null,null,null]); setAllySlots([null,null,null,null]); }} className="text-xs text-gray-500 hover:text-red-400 flex items-center gap-1 font-bold uppercase tracking-wide"><Icons.RotateCcw size={12} /> Clear All</button>
+                                            <button onClick={() => { setEnemySlots([null,null,null,null,null]); setAllySlots([null,null,null,null]); }} className="text-xs text-gray-500 hover:text-red-400 flex items-center gap-1 font-bold uppercase tracking-wide px-2 py-2 -my-2 -mr-2"><Icons.RotateCcw size={12} /> Clear All</button>
                                         </div>
                                         <div className="grid grid-cols-5 gap-6 short:gap-1.5">
                                             {enemySlots.map((hero, idx) => (
-                                                <div key={idx} draggable={hero !== null} onDragStart={(e) => handleDragStart(e, hero, 'slot', idx)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnSlot(e, idx)} onClick={() => (hero ? clearSlot('enemy', idx) : setAddTarget('enemy'))} title={hero ? 'Tap to remove' : ''}
-                                                    className={`aspect-[3/4] short:aspect-auto short:h-[86px] relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center group cursor-pointer ${hero && hero.name !== 'Unpicked' ? 'bg-slate-800 border-red-500/50 shadow-[0_0_15px_rgba(239,68,68,0.2)] hover:border-red-400' : 'bg-slate-900/40 border-white/5 border-dashed hover:border-white/20'}`}>
+                                                <div key={idx} {...dragProps(hero, 'slot', idx)} {...dropProps(`slot:enemy:${idx}`)} onClick={() => (hero ? clearSlot('enemy', idx) : setAddTarget('enemy'))} title={hero ? 'Tap to remove' : ''}
+                                                    className={`aspect-[3/4] short:aspect-auto short:h-[86px] relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center group cursor-pointer ${dropRing(`slot:enemy:${idx}`)} ${hero && hero.name !== 'Unpicked' ? 'bg-slate-800 border-red-500/50 shadow-[0_0_15px_rgba(239,68,68,0.2)] hover:border-red-400' : 'bg-slate-900/40 border-white/5 border-dashed hover:border-white/20'}`}>
                                                     {hero ? (
                                                         <>
                                                             <HeroAvatar name={hero.name} role={hero.role} size="lg" showTooltip={true} className="scale-110 short:scale-100" customImages={customImages} setTooltip={setTooltipState} />
@@ -921,8 +1061,8 @@
                                         <h2 className="text-lg short:text-sm font-bold text-emerald-400 flex items-center gap-2 mb-4 short:mb-1.5 short:h-5"><Icons.Shield size={18} /> YOUR TEAM</h2>
                                         <div className="grid grid-cols-5 gap-6 short:gap-1.5">
                                             {allySlots.map((hero, idx) => (
-                                                <div key={idx} draggable={hero !== null} onDragStart={(e) => handleDragStart(e, hero, 'ally_slot', idx)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnSlot(e, idx, 'ally')} onClick={() => (hero ? clearSlot('ally', idx) : setAddTarget('ally'))} title={hero ? 'Tap to remove' : ''}
-                                                    className={`aspect-square short:aspect-auto short:h-[86px] relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center cursor-pointer ${hero ? 'bg-slate-800 border-emerald-500/50 hover:border-emerald-400' : `bg-slate-900/40 border-dashed hover:border-white/20 ${addTarget === 'ally' ? 'border-emerald-500/40' : 'border-white/5'}`}`}>
+                                                <div key={idx} {...dragProps(hero, 'ally_slot', idx)} {...dropProps(`slot:ally:${idx}`)} onClick={() => (hero ? clearSlot('ally', idx) : setAddTarget('ally'))} title={hero ? 'Tap to remove' : ''}
+                                                    className={`aspect-square short:aspect-auto short:h-[86px] relative rounded-xl border-2 transition-all duration-300 flex flex-col items-center justify-center cursor-pointer ${dropRing(`slot:ally:${idx}`)} ${hero ? 'bg-slate-800 border-emerald-500/50 hover:border-emerald-400' : `bg-slate-900/40 border-dashed hover:border-white/20 ${addTarget === 'ally' ? 'border-emerald-500/40' : 'border-white/5'}`}`}>
                                                     {hero ? (
                                                         <>
                                                             <HeroAvatar name={hero.name} role={hero.role} size="md" showTooltip={true} customImages={customImages} setTooltip={setTooltipState} />
@@ -961,13 +1101,14 @@
                                                             const m = currentDisplayHero.data[enemy.name] || { tier: 'B' };
                                                             const qNote = m.quickNote;
                                                             return (
-                                                                <div key={enemy.name} className="group relative flex items-center gap-2 bg-black/30 px-3 py-1 rounded border border-white/5">
+                                                                <button key={enemy.name} onClick={() => qNote && setOpenTip(openTip === enemy.name ? null : enemy.name)} title={qNote || ''} className={`shrink-0 relative flex items-center gap-2 bg-black/30 px-3 py-1 rounded border ${openTip === enemy.name && qNote ? 'border-yellow-500/60' : 'border-white/5'} ${qNote ? 'cursor-pointer' : 'cursor-default'}`}>
                                                                     <span className="text-[10px] text-gray-400">vs {enemy.name}</span><span className={`text-[10px] font-bold px-1.5 rounded ${TIER_COLORS[m.tier]} text-white`}>{m.tier}</span>
-                                                                    {qNote && <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-black text-yellow-300 text-[9px] p-1 rounded opacity-0 group-hover:opacity-100 whitespace-nowrap z-10 pointer-events-none border border-yellow-500/50">{qNote}</div>}
-                                                                </div>
+                                                                    {qNote && <span className="w-1.5 h-1.5 rounded-full bg-yellow-400" aria-label="has a quick tip"></span>}
+                                                                </button>
                                                             )
                                                         })}
                                                     </div>
+                                                    {(() => { const m = openTip && currentDisplayHero.data && currentDisplayHero.data[openTip]; return m && m.quickNote && enemyNames.includes(openTip) ? <div className="text-[11px] text-yellow-300 mt-1"><span className="text-gray-400">vs {openTip}:</span> {m.quickNote}</div> : null; })()}
                                                 </div>
                                                 <div className="shrink-0 short:-my-6"><RadarChart heroes={sortedJunglers} currentHero={currentDisplayHero} onSelect={setViewedHero} /></div>
                                                 <div className="relative short:hidden"><div className="absolute inset-0 bg-cyan-500 blur-[60px] opacity-20 rounded-full"></div><HeroAvatar name={currentDisplayHero.name} role={HERO_ROLES.JUNGLE} size="xl" showTooltip={false} className="scale-125 border-4 border-cyan-500/30 rounded-2xl" customImages={customImages} setTooltip={setTooltipState} /></div>
@@ -1027,20 +1168,21 @@
                                         </select>
                                         <button onClick={() => setIsAddingJungler(true)} className="bg-slate-800 hover:bg-slate-700 text-green-400 border border-white/20 border-l-0 rounded-r px-3 py-2 short:py-1" title="Add New Jungler"><Icons.Plus size={16} /></button>
                                     </div>
+                                    {editorJungler && <span className="ml-auto text-[11px] text-gray-500 hidden md:inline">{touchMode ? 'Hold a hero and drag it to a tier, or tap it for its menu.' : 'Drag heroes between tiers, or click one for its menu.'}</span>}
                                     {editorJungler && <button onClick={handleDeleteJungler} className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 border border-red-900/50 bg-red-900/20 px-3 py-1.5 rounded hover:bg-red-900/40 transition-colors"><Icons.Trash2 size={12} /> Remove Hero</button>}
                                 </div>
                                 {editorJungler ? (
                                     <div className="flex-1 flex overflow-hidden">
-                                        <div className="flex-1 p-8 short:p-3 overflow-y-auto scrollbar-hide">
+                                        <div className="flex-1 p-8 short:p-3 overflow-y-auto scrollbar-hide" data-autoscroll>
                                             <div className="space-y-4 short:space-y-2 pb-20 short:pb-4">
                                                 {TIERS.map(tier => {
                                                     const items = Object.entries(matchupData[editorJungler] || {}).filter(([_, d]) => d.tier === tier).map(([n, d]) => ({ name: n, ...d }));
                                                     return (
                                                         <div key={tier} className="flex bg-slate-900/50 rounded-lg border border-white/5 group hover:border-white/10 transition-all">
                                                             <div onClick={() => setActiveQuickRankTier(activeQuickRankTier === tier ? null : tier)} className={`w-24 short:w-12 flex flex-col items-center justify-center ${TIER_COLORS[tier]} cursor-pointer transition-all hover:brightness-110 ${activeQuickRankTier === tier ? 'ring-inset ring-4 ring-white' : ''}`}><span className="text-4xl short:text-2xl font-black text-black/30">{tier}</span></div>
-                                                            <div className="flex-1 p-4 short:p-2 flex flex-wrap gap-3 short:gap-1.5 min-h-[120px] short:min-h-[60px] content-start" onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDropOnTier(e, tier)}>
+                                                            <div className={`flex-1 p-4 short:p-2 flex flex-wrap gap-3 short:gap-1.5 min-h-[120px] short:min-h-[60px] content-start rounded-r-lg ${dropRing(`tier:${tier}`)}`} {...dropProps(`tier:${tier}`)}>
                                                                 {items.map(h => (
-                                                                    <div key={h.name} className="relative group/item" draggable onDragStart={(e) => handleDragStart(e, {name: h.name}, 'tier_item')} onDragEnd={handleDragEnd} onDoubleClick={() => {setEditingCommentHero(h.name); setCommentText(h.comment || '');}}>
+                                                                    <div key={h.name} className={`relative group/item cursor-pointer ${ghost && ghost.name === h.name ? 'opacity-30' : ''}`} {...dragProps({ name: h.name }, 'tier_item')} onClick={() => setHeroMenu(h.name)}>
                                                                         <HeroAvatar name={h.name} role="Neutral" size="md" showTooltip={true} quickNote={h.quickNote} onEditNote={() => { setEditingQuickNoteHero(h.name); setQuickNoteText(h.quickNote || ''); }} customImages={customImages} setTooltip={setTooltipState} />
                                                                         {h.comment && <div className="absolute top-0 right-0 w-3 h-3 bg-cyan-400 rounded-full border-2 border-black z-20"></div>}
                                                                     </div>
@@ -1052,15 +1194,15 @@
                                                 })}
                                             </div>
                                         </div>
-                                        <div className={`w-[350px] short:w-[300px] bg-slate-900 border-l border-white/10 flex flex-col transition-colors ${draggingSource === 'tier_item' ? 'bg-red-900/10 border-red-500/30' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={handleDropOnUnranked}>
+                                        <div className={`w-[350px] short:w-[300px] bg-slate-900 border-l border-white/10 flex flex-col transition-colors ${draggingSource === 'tier_item' ? 'bg-red-900/10 border-red-500/30' : ''}`} {...dropProps('unranked')}>
                                             <div className="p-5 short:p-2 border-b border-white/10">
-                                                <div className="flex items-center justify-between mb-4 short:mb-1.5"><h3 className="text-sm font-bold text-white">Unranked Pool</h3><span className="text-[10px] text-gray-500 uppercase tracking-wider">{draggingSource === 'tier_item' ? <span className="text-red-400 animate-pulse font-bold">DROP TO UNRANK</span> : (activeQuickRankTier ? 'Quick Rank Mode' : 'Drag to Rank')}</span></div>
+                                                <div className="flex items-center justify-between mb-4 short:mb-1.5"><h3 className="text-sm font-bold text-white">Unranked Pool</h3><span className="text-[10px] text-gray-500 uppercase tracking-wider">{draggingSource === 'tier_item' ? <span className="text-red-400 animate-pulse font-bold">DROP TO UNRANK</span> : (activeQuickRankTier ? `Tap to rank ${activeQuickRankTier}` : (touchMode ? 'Hold to drag · tap for menu' : 'Drag or tap'))}</span></div>
                                                 <div className="relative mb-4 short:mb-1.5"><Icons.Search className="absolute left-3 top-2.5 short:top-1.5 text-gray-500" size={16} /><input type="text" placeholder="Search..." className="w-full bg-slate-800 rounded-lg pl-10 pr-4 py-2 short:py-1 text-sm text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 border border-white/5" value={editorSearch} onChange={(e) => setEditorSearch(e.target.value)} /></div>
-                                                <div className="flex flex-wrap short:flex-nowrap gap-2 short:gap-1">{['All', ...Object.values(HERO_ROLES)].map(role => <button key={role} onClick={() => setEditorRoleFilter(role)} className={`text-[10px] px-2 py-1 short:px-1.5 rounded border ${editorRoleFilter === role ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400' : 'border-white/10 text-gray-500'}`}>{role === 'All' ? 'ALL' : role.split(' ')[0]}</button>)}</div>
+                                                <div className="flex flex-wrap short:flex-nowrap gap-2 short:gap-1">{['All', ...Object.values(HERO_ROLES)].map(role => <button key={role} onClick={() => setEditorRoleFilter(role)} className={`text-[10px] px-2 py-1 short:px-1.5 short:py-1.5 rounded border ${editorRoleFilter === role ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400' : 'border-white/10 text-gray-500'}`}>{role === 'All' ? 'ALL' : role.split(' ')[0]}</button>)}</div>
                                             </div>
-                                            <div className="flex-1 overflow-y-auto scrollbar-hide bg-slate-950/50 relative">
+                                            <div className="flex-1 overflow-y-auto scrollbar-hide bg-slate-950/50 relative" data-autoscroll>
                                                  {draggingSource === 'tier_item' && <div className="absolute inset-0 z-50 bg-red-500/10 flex items-center justify-center border-2 border-dashed border-red-500/50 m-2 rounded-xl pointer-events-none"><span className="text-red-400 font-bold uppercase tracking-widest">Remove Rank</span></div>}
-                                                {renderHeroPool('unranked_pool', editorRoleFilter, (hero) => activeQuickRankTier && updateMatchup(editorJungler, hero.name, activeQuickRankTier))}
+                                                {renderHeroPool('unranked_pool', editorRoleFilter, (hero) => (activeQuickRankTier ? updateMatchup(editorJungler, hero.name, activeQuickRankTier) : setHeroMenu(hero.name)))}
                                             </div>
                                         </div>
                                     </div>
@@ -1074,6 +1216,7 @@
                                     <div className="flex items-center gap-2 text-orange-500"><Icons.Image size={18} /><span className="font-bold uppercase text-sm">Asset Manager</span></div>
                                     <div className="h-6 w-px bg-white/10"></div>
                                     <div className="relative w-64"><Icons.Search className="absolute left-3 top-2.5 short:top-1.5 text-gray-500" size={16} /><input type="text" placeholder="Search heroes to change icon..." className="w-full bg-slate-800 rounded-lg pl-10 pr-4 py-2 short:py-1 text-sm text-white focus:outline-none focus:ring-1 focus:ring-orange-500 border border-white/5" value={assetsSearch} onChange={(e) => setAssetsSearch(e.target.value)} /></div>
+                                    <span className="text-[11px] text-gray-500 short:hidden md:inline">Tap a hero to use your own picture; &times; puts the standard one back.</span>
                                 </div>
                                 <div className="flex-1 p-8 short:p-3 overflow-y-auto scrollbar-hide">
                                     <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 short:grid-cols-10 gap-4 short:gap-2">
@@ -1083,6 +1226,10 @@
                                                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-xl">
                                                     <Icons.Upload className="text-white" size={24} />
                                                 </div>
+                                                {customImages[hero.name] && (
+                                                    <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (confirm(`Use the standard picture for ${hero.name} again?`)) { const { [hero.name]: _, ...rest } = customImages; saveCustomImages(rest); } }}
+                                                        className="absolute -top-1.5 -left-1.5 z-20 w-6 h-6 rounded-full bg-slate-900 border border-white/20 text-gray-300 text-sm leading-none flex items-center justify-center" title="Use the standard picture">&times;</button>
+                                                )}
                                                 <div className="text-center text-xs short:text-[10px] mt-2 short:mt-1 text-gray-400 truncate">{hero.name}</div>
                                                 <input type="file" className="hidden" accept="image/*" onChange={(e) => handleAssetUpload(e, hero.name)} />
                                             </label>
@@ -1124,13 +1271,51 @@
                                             <span>Roster: <span className="text-white">{stats.junglerCount}</span></span>
                                             <span>Assets: <span className="text-white">{stats.imageCount}</span></span>
                                         </div>
-                                        <button onClick={() => {if(confirm("Are you sure? This will wipe all data.")){localStorage.clear(); window.location.reload();}}} className="text-red-400 hover:text-red-300 underline">Reset to Factory Defaults</button>
+                                        <button onClick={() => {if(confirm("Are you sure? This will wipe all data.")){localStorage.clear(); window.location.reload();}}} className="text-red-400 hover:text-red-300 underline px-2 py-2 -my-2 -mr-2">Reset to Factory Defaults</button>
                                     </div>
                                 </div>
                             </div>
                         )}
                     </main>
                     
+                    {/* The hero under your finger while dragging on a touch screen */}
+                    {ghost && (
+                        <div className="fixed z-[10000] pointer-events-none" style={{ left: ghost.x, top: ghost.y, transform: 'translate(-50%, -85%) scale(1.15)' }}>
+                            <HeroAvatar name={ghost.name} role={ghost.role || 'Neutral'} size="md" showTooltip={false} customImages={customImages} className="drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)]" />
+                        </div>
+                    )}
+
+                    {/* DATABASE: a hero's menu (tap a hero in a tier or the unranked pool) */}
+                    {heroMenu && editorJungler && (() => {
+                        const m = (matchupData[editorJungler] || {})[heroMenu];
+                        const close = () => setHeroMenu(null);
+                        return (
+                            <div className="fixed inset-0 z-50 flex items-center short:items-start short:pt-6 justify-center bg-black/70 animate-fadeIn" onClick={close}>
+                                <div className="bg-slate-900 border border-white/10 p-4 rounded-2xl w-[340px] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center gap-3 mb-3">
+                                        <HeroAvatar name={heroMenu} role="Neutral" size="md" showTooltip={false} customImages={customImages} />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="text-sm font-bold text-white truncate">{editorJungler} <span className="text-gray-500 font-normal">vs</span> {heroMenu}</div>
+                                            <div className="text-[11px] text-gray-400 truncate">{m ? `Ranked ${m.tier}` : 'Not ranked yet'}{m && m.quickNote ? ` · "${m.quickNote}"` : ''}</div>
+                                        </div>
+                                        <button onClick={close} className="w-8 h-8 rounded-full text-gray-400 hover:text-white text-xl leading-none" aria-label="Close">&times;</button>
+                                    </div>
+                                    <div className="grid grid-cols-5 gap-2 mb-3">
+                                        {TIERS.map(t => (
+                                            <button key={t} onClick={() => { setTier(heroMenu, t); close(); }} className={`h-11 rounded-lg text-xl font-black text-black/60 ${TIER_COLORS[t]} ${m && m.tier === t ? 'ring-4 ring-white' : 'opacity-75'}`}>{t}</button>
+                                        ))}
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        <button onClick={() => { setEditingQuickNoteHero(heroMenu); setQuickNoteText((m && m.quickNote) || ''); close(); }} className="h-10 rounded-lg bg-slate-800 border border-yellow-500/30 text-yellow-300 text-xs font-bold flex items-center justify-center gap-1.5"><Icons.Pencil size={12} /> Quick tip</button>
+                                        <button onClick={() => { setEditingCommentHero(heroMenu); setCommentText((m && m.comment) || ''); close(); }} className="h-10 rounded-lg bg-slate-800 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5"><Icons.MessageSquare size={12} /> Tactics</button>
+                                        <button disabled={!m} onClick={() => { unrank(heroMenu); close(); }} className="h-10 rounded-lg bg-slate-800 border border-red-500/30 text-red-300 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-30"><Icons.Trash2 size={12} /> Unrank</button>
+                                    </div>
+                                    {m && m.comment && <p className="mt-3 text-[11px] text-gray-400 leading-snug max-h-24 overflow-y-auto">{m.comment}</p>}
+                                </div>
+                            </div>
+                        );
+                    })()}
+
                     {/* TACTICAL NOTE MODAL (Long Comment) */}
                     {editingCommentHero && (
                         <div className="fixed inset-0 z-50 flex items-center short:items-start short:pt-6 justify-center bg-black/80 backdrop-blur-sm animate-fadeIn">

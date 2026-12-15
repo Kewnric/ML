@@ -185,7 +185,7 @@ function Avatar({ name, size = 32, images, dim = false, round = false, className
             className={`relative shrink-0 ${round ? 'rounded-full' : 'rounded-lg'} overflow-hidden bg-gradient-to-br ${ROLE_STYLE[heroRole(name)] || 'from-slate-600 to-slate-800'} flex items-center justify-center font-bold text-white border border-white/10 ${dim ? 'opacity-50 grayscale' : ''} ${className}`}
             style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.36)) }}
         >
-            {src ? <img src={src} alt={name} className="w-full h-full object-cover" onError={() => setFailed((n) => n + 1)} /> : <span>{initials(name)}</span>}
+            {src ? <img src={src} alt={name} referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover" onError={() => setFailed((n) => n + 1)} /> : <span>{initials(name)}</span>}
         </div>
     );
 }
@@ -235,7 +235,7 @@ function SlotTile({ slot, size, round, images, onTap, showName = true, quiet = f
     return (
         <button onClick={onTap} className="flex flex-col items-center min-w-0 active:opacity-70">
             <div className={`relative overflow-hidden ${round ? 'rounded-full' : 'rounded-lg'} border-2 ${ring} bg-slate-800/80 flex items-center justify-center ${slot.covered ? 'opacity-40' : ''}`} style={{ width: size, height: size }}>
-                {(hero || unknown) && pic ? <img src={pic} alt="" className="w-full h-full object-cover" />
+                {(hero || unknown) && pic ? <img src={pic} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover" />
                     : hero ? <span className="text-white font-bold" style={{ fontSize: size * 0.34 }}>{initials(hero)}</span>
                         : <span className="text-white/15" style={{ fontSize: size * 0.4 }}>{unknown ? '' : '·'}</span>}
                 {unknown && <span className={`absolute inset-0 flex items-center justify-center font-black ${quiet ? 'text-white/70 bg-black/30' : 'text-white/80 bg-black/35'}`} style={{ fontSize: size * 0.42 }}>?</span>}

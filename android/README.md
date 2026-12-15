@@ -83,8 +83,25 @@ and the average matchup tier breaks ties. Each pick shows its meta tier.
   short screen the layout is compact: in the Draft Lab, the enemy lineup and your team sit side by side
   so the recommendation shows without scrolling.
 - Hero icons load from the Mobile Legends wiki (`tools/hero_icons.py` refreshes the list in `index.html`).
+  The pages send no referrer (`<meta name="referrer" content="no-referrer">`): the wiki refuses its
+  pictures to other sites that identify themselves, which is why icons were blank in the app before.
   Without internet they show the hero's initials, and the overlay falls back to pictures it learned
   from the screen.
+
+## Touch controls
+
+- **Drag on a touch screen**: hold a hero for a moment until it lifts under your finger, then move it.
+  Lists scroll by themselves when you hold it near their top or bottom edge. A quick swipe still
+  scrolls. Works in the Draft Lab (pool to slot, slot to slot, slot back to the pool to remove it) and
+  in **Database** (unranked pool to a tier, tier to tier, tier back to the pool to unrank).
+- **Database**: tap any hero for its menu: pick a tier (S–D), add a quick tip or tactics note, or unrank
+  it. Tapping a tier letter turns on quick-rank mode: every hero you tap in the pool gets that tier.
+- **Draft Lab**: a yellow dot on a "vs" chip means it has a quick tip; tap the chip to read it.
+- **Assets**: tap a hero to use your own picture; × puts the standard one back.
+- **Back button** closes the open pop-up, then returns to the Draft Lab, then sends the app to the
+  background (it no longer closes it). The draft you entered is kept even if Android closes the app.
+- No double-tap zoom or tap delay (pinch zoom still works), no text selection when you hold a hero,
+  and hover effects only apply with a mouse, so a tap doesn't leave a tooltip stuck on the screen.
 
 ## Updates
 

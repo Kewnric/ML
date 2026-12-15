@@ -25,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -169,6 +170,16 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         loadContent()
         checkOnResume = intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)
+
+        // Back: the page closes its open pop-up or goes back to the Draft Lab first (window.josBack).
+        // Otherwise the app goes to the background instead of closing, so the draft you entered stays.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("(function(){try{return !!(window.josBack&&window.josBack());}catch(e){return false;}})()") { handled ->
+                    if (handled != "true") moveTaskToBack(true)
+                }
+            }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
